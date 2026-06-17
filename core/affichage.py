@@ -1,17 +1,29 @@
-import time
-from core.calibration import calibrer_camera
-from constantes.constantes import CHESSBOARD_SIZE, TIME,\
-                                  VARIANT, FOCAL, DISTANCE_FOCUS, RADIUS,\
-                                  POSITION_CAMERA_Z, POSITION_AIGUILLE_Z, POSITION_GOUTTE_Z, POSITION_DISQUE_Z,\
-                                  RAYON_GOUTTE, RAYON_DISQUE, DIAMETRE_AIGUILLE, SPP
-import mitsuba as mi
-from matplotlib import pyplot as plt
+"""
+Module d'affichage des résultats de la calibration et de la modélisation.
+Fonctions :
+    - afficher_calibration : Affiche les résultats de la calibration de la caméra.
+    - afficher_modelisation : Affiche les résultats de la modélisation de la scène.
+"""
 
-def afficher_calibration(path_to_images):
+import time
+from matplotlib import pyplot as plt
+import mitsuba as mi
+
+from core.calibration import calibrer_camera
+from core.scene import scene_final_config
+from constantes.constantes import CHESSBOARD_SIZE, TIME
+
+def afficher_calibration(path_to_images, path_to_results):
     """
     Affiche les résultats de la calibration de la caméra.
+    Args:
+        path_to_images (str): Chemin vers le dossier contenant les images de calibration.
+        path_to_results (str): Chemin vers le dossier de destination pour les résultats.
     """
-    ret, matrice, distorsion, rvecs, tvecs = calibrer_camera(
+
+    print("\n######### DEBUT CALIBRATION #########")
+
+    ret, matrice, distorsion, _, _ = calibrer_camera(
         images_path=path_to_images,
         chessboard_size=CHESSBOARD_SIZE
     )
@@ -26,36 +38,32 @@ def afficher_calibration(path_to_images):
     print("\nCoefficients de distorsion :")
     print(distorsion)
 
-    with open("calibration.txt", "w") as f:
-        f.write(f"Erreur RMS : {ret}\n")
-        f.write("\nMatrice caméra :\n")
-        f.write(str(matrice))
-        f.write("\n\nCoefficients de distorsion :\n")
-        f.write(str(distorsion))
+    with open(f"{path_to_results}/calibration.txt", "w") as file:
+        file.write(f"Erreur RMS : {ret}\n")
+        file.write("\nMatrice caméra :\n")
+        file.write(str(matrice))
+        file.write("\n\nCoefficients de distorsion :\n")
+        file.write(str(distorsion))
 
     print("\nCalibration sauvegardée dans 'calibration.txt'")
     print("\n######### FIN CALIBRATION #########\n")
 
-def afficher_modelisation():
+def afficher_modelisation(path_to_results):
     """
     Affiche les résultats de la modélisation de la scène.
+    Args:
+        path_to_results (str): Chemin vers le dossier de destination pour les résultats.
     """
-    mi.set_variant(VARIANT)  # Variante de Mitsuba à utiliser
-    
-    from core.modelisation import scene_config, sensor_config, goutte_config, disque_config, aiguille_config
+    print("\n######### DEBUT MODELISTATION #########\n")
 
-    scene_dataframe = scene_config()
+    from constantes.constantes import VARIANT
 
-    scene_dataframe['camera'] = sensor_config(focal=FOCAL, distance_focus=DISTANCE_FOCUS, radius=RADIUS, position_camera=POSITION_CAMERA_Z, position_goutte=POSITION_GOUTTE_Z)
-    scene_dataframe['goutte'] = goutte_config(RAYON_GOUTTE, POSITION_GOUTTE_Z)
-    scene_dataframe['disque'] = disque_config(RAYON_DISQUE, POSITION_DISQUE_Z)
-    scene_dataframe['aiguille'] = aiguille_config(DIAMETRE_AIGUILLE, POSITION_AIGUILLE_Z, RAYON_GOUTTE)
-    scene = mi.load_dict(scene_dataframe) # A exécuter qu'une seule fois, car sinon cela créer plusieurs scènes différentes
-
-    img = mi.render(scene, spp=SPP)
-
-    mi.util.write_bitmap("resultats/goutte_modelisee.png", img, write_async=False)
+    img = scene_final_config(path_to_results)
 
     plt.imshow(img ** (1.0/2.2))
     plt.axis("off")
     plt.show()
+
+    print(f"\nImage enregistrée dans {path_to_results}")
+
+    print("\n######### FIN MODELISTATION #########\n")

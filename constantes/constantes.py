@@ -35,4 +35,4 @@ INTENSITE_LUMIERE = 10.0 # Intensité de la lumière émise par le disque
 
 LARGEUR_IMAGE = 200  # Largeur de l'image en pixels
 HAUTEUR_IMAGE = 200  # Hauteur de l'image en pixels
-SPP = 128  # Samples per pixel
+SPP = 256  # Samples per pixel

@@ -1,7 +1,15 @@
-from constantes.constantes import HAUTEUR_IMAGE, INTENSITE_LUMIERE, IOR_AIR, IOR_EAU,\
-                                  LARGEUR_IMAGE, POSITION_AIGUILLE_Y, POSITION_AIGUILLE_Z, SPP
 import mitsuba as mi
+from constantes.constantes import VARIANT
+mi.set_variant(VARIANT)  # Variante de Mitsuba à utiliser
 from mitsuba import ScalarTransform4f as T
+import json
+from constantes.constantes import HAUTEUR_IMAGE, INTENSITE_LUMIERE, IOR_AIR, IOR_EAU,\
+                                  LARGEUR_IMAGE, POSITION_AIGUILLE_Y, POSITION_AIGUILLE_Z, SPP,\
+                                  FOCAL, DISTANCE_FOCUS, RADIUS,\
+                                  POSITION_CAMERA_Z, POSITION_AIGUILLE_Z,\
+                                  POSITION_GOUTTE_Z, POSITION_DISQUE_Z,\
+                                  RAYON_GOUTTE, RAYON_DISQUE, DIAMETRE_AIGUILLE, SPP
+
 
 def scene_config():
     """
@@ -114,3 +122,30 @@ def aiguille_config(diametre_aiguille, hauteur=100, position_aiguille_Y=POSITION
             }
         }
     }
+
+def scene_final_config(path_to_results):
+
+    mi.set_variant(VARIANT)  # Variante de Mitsuba à utiliser
+
+    from core.scene import scene_config, sensor_config,\
+                                  goutte_config, disque_config, aiguille_config
+
+    scene_dataframe = scene_config()
+
+    scene_dataframe['camera'] = sensor_config(focal=FOCAL, distance_focus=DISTANCE_FOCUS,
+                                              radius=RADIUS, position_camera=POSITION_CAMERA_Z,
+                                              position_goutte=POSITION_GOUTTE_Z)
+    scene_dataframe['goutte'] = goutte_config(RAYON_GOUTTE, POSITION_GOUTTE_Z)
+    scene_dataframe['disque'] = disque_config(RAYON_DISQUE, POSITION_DISQUE_Z)
+    scene_dataframe['aiguille'] = aiguille_config(DIAMETRE_AIGUILLE,
+                                                  POSITION_AIGUILLE_Z, RAYON_GOUTTE)
+    scene_dataframe.update()
+
+    # A exécuter qu'une seule fois, car sinon cela créer plusieurs scènes différentes
+    scene = mi.load_dict(scene_dataframe)
+
+    img = mi.render(scene, spp=SPP)
+
+    mi.util.write_bitmap(f"{path_to_results}/goutte_modelisee.png", img, write_async=False)
+    
+    return mi.render(scene, spp=SPP)

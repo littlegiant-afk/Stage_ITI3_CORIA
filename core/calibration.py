@@ -23,6 +23,7 @@ def calibrer_camera(images_path, chessboard_size, critere=CRITERE, verification=
     Calibre la caméra à partir d'images de damier.
     Args:
         images_path (str): Chemin vers le dossier contenant les images CR2.
+        results_path (str): Chemin vers le dossier de destination pour les résultats.
         chessboard_size (tuple): Nombre de coins intérieurs du damier (colonnes, lignes).
     """
 
@@ -89,16 +90,13 @@ def calibrer_camera(images_path, chessboard_size, critere=CRITERE, verification=
         if taille_image is None:
             taille_image = gray.shape[::-1]
 
-        # Détection plus robuste
-        flags = (
-            cv2.CALIB_CB_ADAPTIVE_THRESH
-            + cv2.CALIB_CB_NORMALIZE_IMAGE
-        )
-
         ret, corners = cv2.findChessboardCorners(
             gray,
             chessboard_size,
-            flags
+            (
+            cv2.CALIB_CB_ADAPTIVE_THRESH
+            + cv2.CALIB_CB_NORMALIZE_IMAGE
+            ) # Détection plus robuste
         )
 
         # Temps de traitement pour la détection
@@ -128,15 +126,13 @@ def calibrer_camera(images_path, chessboard_size, critere=CRITERE, verification=
             "Il en faut idéalement au moins 10."
         )
 
-    ret, matrice, distorsion, rvecs, tvecs = cv2.calibrateCamera(
+    return  cv2.calibrateCamera(
         objpoints,
         imgpoints,
         taille_image,
         None,
         None
     )
-
-    return ret, matrice, distorsion, rvecs, tvecs
 
 def redressement_image(image, matrice, distorsion):
     """
