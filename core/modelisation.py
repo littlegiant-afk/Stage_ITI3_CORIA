@@ -1,4 +1,7 @@
+from constantes.constantes import HAUTEUR_IMAGE, INTENSITE_LUMIERE, IOR_AIR, IOR_EAU,\
+                                  LARGEUR_IMAGE, POSITION_AIGUILLE_Y, POSITION_AIGUILLE_Z, SPP
 import mitsuba as mi
+from mitsuba import ScalarTransform4f as T
 
 def scene_config():
     """
@@ -17,11 +20,10 @@ def scene_config():
             'type': 'constant',
             'radiance': {'type': 'rgb', 'value': [0, 0, 0]}
         }
-
-        # 'aiguille': { ... },
     }
 
-def sensor_config(focal, distance_focus, radius, position_z):
+def sensor_config(focal, distance_focus, radius, position_camera, position_goutte,
+                    spp=SPP, largeur_image=LARGEUR_IMAGE, hauteur_image=HAUTEUR_IMAGE):
     """
     Calcule la position de la caméra et retourne le dictionnaire de configuration du Sensor.
     """
@@ -33,23 +35,23 @@ def sensor_config(focal, distance_focus, radius, position_z):
             "focus_distance": distance_focus,
             "aperture_radius" : radius,
             "to_world": T().look_at(
-                origin=[0,0, position_z],
-                target=[0, 0, 1],
+                origin=[0,0, position_camera],
+                target=[0, 0, position_goutte],
                 up=[0, 1, 0]
             ),
             "film": {
                 "type": "hdrfilm",
-                "width": 200,
-                "height": 200,
+                "width": largeur_image,
+                "height": hauteur_image,
                 "rfilter": {"type": "gaussian"},
             },
             "sampler": {
                 "type": "multijitter",
-                "sample_count": 128
+                "sample_count": spp
             }
         }
 
-def goutte_config(rayon_goutte, position_z):
+def goutte_config(rayon_goutte, position_z, ior_eau=IOR_EAU, ior_air=IOR_AIR):
     """
     Retourne le dictionnaire de configuration de la goutte.
     """
@@ -64,40 +66,51 @@ def goutte_config(rayon_goutte, position_z):
             #    "value": [10.0, 10.0, 10.0]
             #}
             #}
-            "bsdf": { "type": "dielectric", "int_ior": 1.5, "ext_ior": 1.0 }
+            "bsdf": {
+                "type": "dielectric",
+                "int_ior": ior_eau,
+                "ext_ior": ior_air
+                }
         }
 
-def disque_config(rayon_disque, position_z):
+def disque_config(rayon_disque, position_z, intensite_lumiere=INTENSITE_LUMIERE):
 
-  matrice_position = T().look_at(
-          origin=[0, 0, position_z],
-          target=[0, 0, 0],
-          up=[0, 1, 0]
-      )
+    matrice_position = T().look_at(
+            origin=[0, 0, position_z],
+            target=[0, 0, 0],
+            up=[0, 1, 0]
+        )
 
-  matrice_echelle = T().scale([rayon_disque, rayon_disque, 1.0])
+    matrice_echelle = T().scale([rayon_disque, rayon_disque, 1.0])
 
-  transform_totale = matrice_position @ matrice_echelle
+    transform_totale = matrice_position @ matrice_echelle
 
-  return {
-      "type": "disk",
-      "to_world": transform_totale,
-      "emitter": {
-          "type": "area",
-          "radiance": {
-              "type": "rgb",
-              "value": [10.0, 10.0, 10.0] # Puissance de la lumière
-          }
-      }
-  }
+    return {
+        "type": "disk",
+        "to_world": transform_totale,
+        "emitter": {
+            "type": "area",
+            "radiance": {
+                "type": "rgb",
+                "value": [intensite_lumiere, intensite_lumiere, intensite_lumiere] # Puissance de la lumière
+            }
+        }
+    }
 
-def aiguille_config(diametre_aiguille):
+def aiguille_config(diametre_aiguille, hauteur=100, position_aiguille_Y=POSITION_AIGUILLE_Y, position_aiguille_Z=POSITION_AIGUILLE_Z):
     """
     Retourne le dictionnaire de configuration de l'aiguille.
     """
     return {
         "type": "cylinder",
         "radius": diametre_aiguille / 2,
-        "length": "5mm",
-        "to_world": T().translate([0, 0, 0])
+        "p0": [0, position_aiguille_Y, position_aiguille_Z],  
+        "p1": [0, position_aiguille_Y + hauteur, position_aiguille_Z],
+        "bsdf": {
+            "type": "diffuse",
+            "reflectance": {
+                "type": "rgb",
+                "value": [0.0, 0.0, 0.0] # Noir opaque pour bloquer le fond lumineux
+            }
+        }
     }

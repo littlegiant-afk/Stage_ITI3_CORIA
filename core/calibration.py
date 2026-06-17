@@ -1,11 +1,21 @@
 #!/usr/bin/env python3
 
-import cv2
-import numpy as np
+"""
+Ce module contient des fonctions pour calibrer une caméra à partir d'images de damier
+et pour corriger la distorsion d'une image.
+Il utilise OpenCV pour la détection des coins du damier et le calcul de la matrice de la caméra
+et des coefficients de distorsion.
+Fonctions : 
+    - calibrer_camera : Calibre la caméra à partir d'images de damier.
+    - redressement_image : Corrige la distorsion d'une image.
+"""
+
 import os
 import glob
-import rawpy
 import time
+import cv2
+import numpy as np
+import rawpy
 from constantes.constantes import CRITERE
 
 def calibrer_camera(images_path, chessboard_size, critere=CRITERE, verification=False):
@@ -72,7 +82,9 @@ def calibrer_camera(images_path, chessboard_size, critere=CRITERE, verification=
 
         # rawpy renvoie du RGB
         gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
-        gray = cv2.resize(gray, (0, 0), fx=0.5, fy=0.5) # Obligé sinon ça prend du temps pour détecter l'échiquier
+
+        # Obligé sinon ça prend du temps pour détecter l'échiquier
+        gray = cv2.resize(gray, (0, 0), fx=0.5, fy=0.5)
 
         if taille_image is None:
             taille_image = gray.shape[::-1]
@@ -128,7 +140,7 @@ def calibrer_camera(images_path, chessboard_size, critere=CRITERE, verification=
 
 def redressement_image(image, matrice, distorsion):
     """
-    Corrige la distorsion d'une image à partir de la matrice de la caméra et des coefficients de distorsion.
+    Corrige la distorsion d'une image.
     Args:
         image (numpy.ndarray): Image à corriger.
         matrice (numpy.ndarray): Matrice de la caméra.
