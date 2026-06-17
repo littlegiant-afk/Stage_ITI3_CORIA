@@ -13,26 +13,22 @@ def main():
 
     mi.set_variant("scalar_rgb")
     
-    from modelisation import load_sensor, load_scene
+    from core.modelisation import scene_config, sensor_config, goutte_config, disque_config, aiguille_config
 
-    sensor_count = 6
-    radius = 12
-    phis = [20.0 * i for i in range(sensor_count)]
-    theta = 60.0
+    scene_dataframe = scene_config()
 
-    scene = load_scene()
+    scene_dataframe['sensor'] = sensor_config(focal=50, distance_focus=450, radius=1.5, position_z=0)
+    scene_dataframe['goutte'] = goutte_config(2, 30)
+    scene_dataframe['disque'] = disque_config(50, 400)
+    scene = mi.load_dict(scene_dataframe) # A exécuter qu'une seule fois, car sinon cela créer plusieurs scènes différentes
 
-    sensors = [load_sensor(radius, phi, theta) for phi in phis]
-    print("Variant active :", mi.variant())
-    print("Variants disponibles :", mi.variants())
-    images = [mi.render(scene, spp=16, sensor=s.sensors()[0]) for s in sensors]
+    img = mi.render(scene, spp=64)
 
+    from matplotlib import pyplot as plt
 
-    fig = plt.figure(figsize=(16, 16))
-    fig.subplots_adjust(hspace=0.1, wspace=0.1)
-    for i in range(sensor_count):
-        ax = fig.add_subplot(2, 3, i + 1).imshow(images[i] ** (1.0 / 2.2))
-        plt.axis("off")
+    plt.imshow(img ** (1.0/2.2))
+    plt.axis("off")
+plt.show()
     
 
 
