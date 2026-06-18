@@ -11,7 +11,7 @@ import mitsuba as mi
 
 from core.calibration import calibrer_camera
 from core.scene import scene_final_config
-from constantes.constantes import CHESSBOARD_SIZE, TIME
+from constantes.constantes import CHESSBOARD_SIZE, TIME, SPP
 
 def afficher_calibration(path_to_images, path_to_results):
     """
@@ -56,14 +56,23 @@ def afficher_modelisation(path_to_results):
     """
     print("\n######### DEBUT MODELISTATION #########\n")
 
-    from constantes.constantes import VARIANT
+    img = mi.render(mi.load_dict(scene_final_config()), spp=SPP)
 
-    img = scene_final_config(path_to_results)
+    mi.util.write_bitmap(f"{path_to_results}/goutte_rendu_forward.png", img, write_async=False)
 
     plt.imshow(img ** (1.0/2.2))
     plt.axis("off")
     plt.show()
 
-    print(f"\nImage enregistrée dans {path_to_results}")
+    print(f"\nImage enregistrée dans {path_to_results} comme goutte_rendu_forward.png")
 
     print("\n######### FIN MODELISTATION #########\n")
+
+def afficher_rendu(chemin):
+
+    print("\n######### DEBUT RENDU INVERSE #########\n")
+
+    
+
+    print("\n######### FIN RENDU INVERSE #########\n")
+

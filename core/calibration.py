@@ -63,8 +63,6 @@ def calibrer_camera(images_path, chessboard_size, critere=CRITERE, verification=
 
         t0 = time.time()
 
-        print("\nCalibration en cours...")
-
         try:
             with rawpy.imread(fname) as raw:
                 rgb = raw.postprocess(
@@ -80,12 +78,8 @@ def calibrer_camera(images_path, chessboard_size, critere=CRITERE, verification=
         t1 = time.time()
         print(f" -> Temps de lecture : {t1 - t0:.2f} secondes")
 
-
-        # rawpy renvoie du RGB
-        gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
-
         # Obligé sinon ça prend du temps pour détecter l'échiquier
-        gray = cv2.resize(gray, (0, 0), fx=0.5, fy=0.5)
+        gray = cv2.resize(cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY), (0, 0), fx=0.5, fy=0.5)
 
         if taille_image is None:
             taille_image = gray.shape[::-1]
@@ -125,6 +119,8 @@ def calibrer_camera(images_path, chessboard_size, critere=CRITERE, verification=
             f"Seulement {len(objpoints)} image(s) valide(s). "
             "Il en faut idéalement au moins 10."
         )
+    
+    print(f"\n{len(objpoints)} images qui ont détecté le damier.")
 
     return  cv2.calibrateCamera(
         objpoints,
@@ -152,3 +148,28 @@ def redressement_image(image, matrice, distorsion):
         (image.shape[1], image.shape[0])
     )
     return cv2.undistort(image, matrice, distorsion, None, new_matrice)
+
+def normalisation_image(chemin_raw, taille_cible=200):
+    """
+    Développe un fichier RAW (.CR2), le convertit en niveaux de gris,
+    le recadre au centre sous forme de carré et le normalise entre 0.0 et 1.0.
+    """
+    
+    with rawpy.imread(chemin_raw) as raw:
+        rgb = raw.postprocess(use_camera_wb=True, half_size=False, no_auto_bright=True)
+    
+    img_gris = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+    
+    h, w = img_gris.shape
+    taille_min = min(h, w)
+    
+    start_x = (w - taille_min) // 2
+    start_y = (h - taille_min) // 2
+    img_carree = img_gris[start_y:start_y+taille_min, start_x:start_x+taille_min]
+    
+    img_redimensionnee = cv2.resize(img_carree, (taille_cible, taille_cible), interpolation=cv2.INTER_AREA)
+
+    img_normalisee = cv2.normalize(img_redimensionnee.astype(np.float32),
+                                   None, alpha=0.0, beta=1.0, norm_type=cv2.NORM_MINMAX)
+    
+    return img_normalisee

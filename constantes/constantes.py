@@ -2,7 +2,7 @@ from time import time
 import cv2
 
 # Parametres de calibration
-CHESSBOARD_SIZE = (5, 3) # Taille du damier (nombre de coins intérieurs)
+CHESSBOARD_SIZE = (4, 3) # Taille du damier (nombre de coins intérieurs)
 PATH_TO_IMAGES = "./images" # Dossier contenant les images de calibration
 CRITERE = (
         cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER,
@@ -17,6 +17,8 @@ VARIANT = "llvm_ad_rgb"  # Variante de Mitsuba à utiliser
 FOCAL = 50  # Focale de la caméra en mm
 RADIUS = 0.002  # Rayon de l'ouverture en mm
 DISTANCE_FOCUS = 2  # Distance de mise au point en mm
+ISO = 500 # ISO de la caméra
+TAILLE_PIXEL = 0.005
 
 DIAMETRE_AIGUILLE = 0.04  # Diamètre de l'aiguille en mm
 RAYON_GOUTTE = 0.05  # Rayon de la goutte en mm

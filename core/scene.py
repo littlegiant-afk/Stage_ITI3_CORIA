@@ -66,14 +66,7 @@ def goutte_config(rayon_goutte, position_z, ior_eau=IOR_EAU, ior_air=IOR_AIR):
     return {
             "type": "sphere",
             "radius": rayon_goutte,
-            "to_world": mi.ScalarTransform4f.translate([0, 0, position_z]),
-            #"emitter": {
-            #"type": "area",
-            #"radiance": {
-            #    "type": "rgb",
-            #    "value": [10.0, 10.0, 10.0]
-            #}
-            #}
+            "to_world": T().translate([0.0, 0.0, position_z]),
             "bsdf": {
                 "type": "dielectric",
                 "int_ior": ior_eau,
@@ -123,7 +116,7 @@ def aiguille_config(diametre_aiguille, hauteur=100, position_aiguille_Y=POSITION
         }
     }
 
-def scene_final_config(path_to_results):
+def scene_final_config(integrateur=False):
 
     mi.set_variant(VARIANT)  # Variante de Mitsuba à utiliser
 
@@ -131,6 +124,9 @@ def scene_final_config(path_to_results):
                                   goutte_config, disque_config, aiguille_config
 
     scene_dataframe = scene_config()
+
+    if integrateur:
+        scene_dataframe['integrator'] = {'type': 'prb'}
 
     scene_dataframe['camera'] = sensor_config(focal=FOCAL, distance_focus=DISTANCE_FOCUS,
                                               radius=RADIUS, position_camera=POSITION_CAMERA_Z,
@@ -142,10 +138,5 @@ def scene_final_config(path_to_results):
     scene_dataframe.update()
 
     # A exécuter qu'une seule fois, car sinon cela créer plusieurs scènes différentes
-    scene = mi.load_dict(scene_dataframe)
-
-    img = mi.render(scene, spp=SPP)
-
-    mi.util.write_bitmap(f"{path_to_results}/goutte_modelisee.png", img, write_async=False)
     
-    return mi.render(scene, spp=SPP)
+    return scene_dataframe

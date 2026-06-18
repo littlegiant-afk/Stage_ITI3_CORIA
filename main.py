@@ -1,12 +1,16 @@
 #!/usr/bin/env python
 
 import argparse
+import mitsuba as mi
+import os
+import glob
+import rawpy
 
 from constantes.constantes import VARIANT
 from core.affichage import afficher_calibration, afficher_modelisation
 from core.scene import scene_final_config 
-
-import mitsuba as mi
+from core.calibration import normalisation_image
+from core.rendu3D import rendering_inversed
 
 
 def main():
@@ -16,44 +20,83 @@ def main():
     """
     
     mi.set_variant(VARIANT)  # Variante de Mitsuba à utiliser
+    
 
-    parser = argparse.ArgumentParser(description="Calibrage de la caméra et modélisation de la scène.")
+    args = setup_args()
+
+    if args.calibration:
+        print(f"\nCalibration en cours depuis {args.source}...")
+        afficher_calibration(args.source, args.destination)
+
+    elif args.preview or args.inversed:
+        print("--- Mode Modélisation ---")
+
+        if args.preview:
+            print("Lancement du rendu forward...")
+            afficher_modelisation(args.destination)
+
+        elif args.inversed:
+            print("Lancement du rendu inverse...")
+            rendering_inversed(f"{args.source}/{args.nom_fichier}")
+
+    else:
+        print("Erreur : il faut choisir une action !")
+        return
+
+def setup_args():
+
+    parser = argparse.ArgumentParser(description="Je n'ai pas d'idée.")
+    
     parser.add_argument(
         "-c", "--calibration",
         action="store_true",
-        help="Calibre la caméra à partir d'images de damier et affiche les résultats."
+        help="Lance le calibrage."
     )
-    parser.add_argument(
-        "-m", "--modelisation",
+
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument(
+        "-p",
+        "--preview",
         action="store_true",
-        help="Modélise la scène et affiche les résultats."
+        help="Affiche le rendu forward"
+                    )
+    
+    group.add_argument(
+        "-i",
+        "--inversed",
+        action="store_true",
+        help="Lance le rendu inverse"
     )
 
     parser.add_argument(
-        "source",
-        help="Chemin vers le dossier contenant les images de calibration (format CR2)."
+        "-s",
+        "--source",
+        default="./images",
+        help="Dosssier source."
     )
 
     parser.add_argument(
-        "destination",
-        help="Chemin vers le dossier de destination pour les images de modélisation."
+        "-d",
+        "--destination",
+        default="./resultats",
+        help="Dossier destination."
     )
 
-    args = parser.parse_args()
+    parser.add_argument(
+        "-n",
+        "--n_iteration",
+        default=50,
+        help="Nombre d'itérations pour l'inversion."
+    )
 
-    if args.calibration:
-        afficher_calibration(args.source, args.destination)
+    parser.add_argument(
+        "-nf",
+        "--nom_fichier",
+        default="goutte.CR2",
+        help="Nom du fichier."
+    )
 
-        if args.modelisation:
-            afficher_modelisation(args.destination)
-
-    if args.modelisation:
-        afficher_modelisation(args.destination)
-
-    afficher_modelisation("./resultats")
-    # scene_final_config("./resultats")
-
-
+    return parser.parse_args()
 
 if __name__ == "__main__":
     main()
