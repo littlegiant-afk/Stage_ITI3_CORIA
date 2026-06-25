@@ -1,63 +1,77 @@
 """
 Module d'affichage des résultats de la calibration et de la modélisation.
-Fonctions :
-    - afficher_calibration : Affiche les résultats de la calibration de la caméra.
-    - afficher_modelisation : Affiche les résultats de la modélisation de la scène.
 """
 
-import time
 from matplotlib import pyplot as plt
 import mitsuba as mi
+import json
 
-from core.calibration import calibrer_camera
+from core.calibration import lancer_calibration, ajouter_xyz
+from core.jumelle import generer_scene_jumelle
 from core.scene import scene_final_config
-from constantes.constantes import CHESSBOARD_SIZE, TIME, SPP
+from core.optmisation import rendering_inversed
+from constantes.constantes import SPP
+from core.outil import obtenir_taille, obtenir_image
 
-def afficher_calibration(path_to_images, path_to_results):
-    """
-    Affiche les résultats de la calibration de la caméra.
-    Args:
-        path_to_images (str): Chemin vers le dossier contenant les images de calibration.
-        path_to_results (str): Chemin vers le dossier de destination pour les résultats.
-    """
+def afficher_calibration(chemin_donnees, chemin_image, chemin_destination):
+    boucle = True
+    print("==========================")
 
-    print("\n######### DEBUT CALIBRATION #########")
+    while boucle:
+        choix = input("Voulez-vous ajouter une image ? [y/n]\n").split()[0]
 
-    ret, matrice, distorsion, _, _ = calibrer_camera(
-        images_path=path_to_images,
-        chessboard_size=CHESSBOARD_SIZE
-    )
+        if choix == 'y':
+            print("Veuillez associer une image à des coordonées X, Y, Z\n")
+            point_vue = input("Point de vue ? [A/B]\n").strip()
+            
+            if point_vue in ['A', 'B']:
+                point_vue, nom_image, x, y, z = ajouter_xyz(chemin_donnees, point_vue)
+                print(f" => Données enregistrées pour '{point_vue}' avec '{nom_image}' : X={x}mm, Y={y}mm, Z={z}mm\n")
+            else:
+                print("Erreur : Mauvais point de vue")
+        
+        elif choix == 'n':
+            boucle = False
+        else:
+            print("Erreur : entrée non valide\n==========================\n")
 
-    print(f"\nCalibration terminée en {time.time() - TIME:.2f} secondes\n")
+    P, ret, K, dist, rvecs, tvecs = lancer_calibration(chemin_donnees, chemin_image, chemin_destination)
 
+    resultats_matrices = {
+        "erreur_reprojection_ret": float(ret),
+        "matrice_projection_P": P.tolist(),
+        "matrice_intrinseque_K": K.tolist(),
+        "coefficients_distortion_dist": dist.tolist(),
+        "rvecs": [r.tolist() for r in rvecs],
+        "tvecs": [t.tolist() for t in tvecs]
+    }
 
-    print(f"Erreur RMS : {ret}")
-    print("\nMatrice caméra :")
-    print(matrice)
+    chemin_json_res = "./donnees_calibration/resultat/calibration_res.json"
 
-    print("\nCoefficients de distorsion :")
-    print(distorsion)
+    with open(chemin_json_res, "w", encoding="utf-8") as f:
+        json.dump(resultats_matrices, f, indent=4, ensure_ascii=False)
 
-    with open(f"{path_to_results}/calibration.txt", "w") as file:
-        file.write(f"Erreur RMS : {ret}\n")
-        file.write("\nMatrice caméra :\n")
-        file.write(str(matrice))
-        file.write("\n\nCoefficients de distorsion :\n")
-        file.write(str(distorsion))
+    print("\n========================================================")
+    print("CALIBRATION RÉUSSIE !")
+    print("========================================================")
+    print(f"Erreur moyenne de reprojection (ret) : {ret:.4f} pixels")
+    print(f"Fichier généré : calibration_res.json")
+    print("========================================================")
 
-    print("\nCalibration sauvegardée dans 'calibration.txt'")
-    print("\n######### FIN CALIBRATION #########\n")
+    return chemin_json_res
 
-def afficher_modelisation(path_to_results):
-    """
-    Affiche les résultats de la modélisation de la scène.
-    Args:
-        path_to_results (str): Chemin vers le dossier de destination pour les résultats.
-    """
-    print("\n######### DEBUT MODELISTATION #########\n")
+def afficher_rendu_numpy(chemin_image, chemin_json_res):
+    print("\n========================================================")
+    generer_scene_jumelle(chemin_image, chemin_json_res)
+    with open(f"{chemin_json_res}/calibration_res.json", "r", encoding="utf-8") as f:
+        erreur = json.load(f)["erreur_reprojection_ret"]
+    print(f"Erreur quadratique moyenne : {erreur:.4}px")
+    print("========================================================\n")
 
-    img = mi.render(mi.load_dict(scene_final_config()), spp=SPP)
+def afficher_modelisation(taille_image, path_to_results):
+    print("========================= DEBUT MODELISATION =========================")
 
+    img = mi.render(mi.load_dict(scene_final_config(taille_image)), spp=SPP)
     mi.util.write_bitmap(f"{path_to_results}/goutte_rendu_forward.png", img, write_async=False)
 
     plt.imshow(img ** (1.0/2.2))
@@ -65,14 +79,26 @@ def afficher_modelisation(path_to_results):
     plt.show()
 
     print(f"\nImage enregistrée dans {path_to_results} comme goutte_rendu_forward.png")
+    print("========================================================================\n")
 
-    print("\n######### FIN MODELISTATION #########\n")
-
-def afficher_rendu(chemin):
-
-    print("\n######### DEBUT RENDU INVERSE #########\n")
-
+def afficher_rendu_mitsuba(chemin_source, chemin_destination, nb_iterations):
+    print("========================= DEBUT MODELISATION =========================")
     
+    image_finale, historique = rendering_inversed(chemin_source, chemin_destination, nb_iterations)
 
-    print("\n######### FIN RENDU INVERSE #########\n")
+    plt.figure(figsize=(10, 4))
+    
+    plt.subplot(1, 2, 1)
+    plt.plot(historique)
+    plt.title("Décroissance de la Loss")
+    plt.xlabel("Itérations")
+    plt.savefig("resultats/courbe_loss.png", dpi=300, bbox_inches='tight')
 
+    plt.subplot(1, 2, 2)
+    plt.imshow(image_finale ** (1.0 / 2.2))
+    plt.title("Rendu Virtuel Final Calibré")
+    plt.axis("off")
+    plt.show()
+    
+    mi.util.write_bitmap("resultats/goutte_rendu_inverse.png", image_finale, write_async=False)
+    print("========================================================================\n")

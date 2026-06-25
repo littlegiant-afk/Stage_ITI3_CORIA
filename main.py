@@ -1,17 +1,16 @@
 #!/usr/bin/env python
 
 import argparse
+import cv2
 import mitsuba as mi
-import os
-import glob
-import rawpy
-
-from constantes.constantes import VARIANT
-from core.affichage import afficher_calibration, afficher_modelisation
-from core.scene import scene_final_config 
-from core.calibration import normalisation_image
-from core.rendu3D import rendering_inversed
-
+import numpy as np
+from matplotlib import pyplot as plt
+from constantes.constantes import VARIANT, SPP
+from core.affichage import afficher_modelisation, afficher_calibration,\
+                           afficher_rendu_numpy, afficher_rendu_mitsuba
+from core.optmisation import verifier_superposition_difference
+from core.outil import obtenir_image, obtenir_taille
+from core.scene import scene_final_config
 
 def main():
     """
@@ -19,27 +18,46 @@ def main():
     Calibre la caméra à partir d'images de damier et affiche les résultats.
     """
     
-    mi.set_variant(VARIANT)  # Variante de Mitsuba à utiliser
-    
+    mi.set_variant(VARIANT)
 
     args = setup_args()
 
     if args.calibration:
-        print(f"\nCalibration en cours depuis {args.source}...")
-        afficher_calibration(args.source, args.destination)
+        print(f"\nCalibration en cours depuis {args.source}...\n")
+        afficher_calibration("./donnees_calibration/resultat/donnees.json",
+                    "./donnees_calibration/images/raw",
+                    "./donnees_calibration/images/aiguille/")
+        chemin_json_res = "./donnees_calibration/resultat/"
+        afficher_rendu_numpy("./donnees_calibration/images/aiguille", chemin_json_res)
 
     elif args.preview or args.inversed:
         print("--- Mode Modélisation ---")
 
         if args.preview:
+            print("Veuillez nous donner les dimensions de l'image :")
+            hauteur = int(input("   - Hauteur : ").strip())
+            largeur = int(input("   - Largeur : ").strip())
             print("Lancement du rendu forward...")
-            afficher_modelisation(args.destination)
+            afficher_modelisation((largeur, hauteur), args.destination)
 
         elif args.inversed:
             print("Lancement du rendu inverse...")
-            rendering_inversed(f"{args.source}/{args.nom_fichier}")
+            image_ref = obtenir_image("./donnees_calibration/images/raw/DB0A0001.CR2")
+            taille_image = (obtenir_taille(image_ref))
+            scene_dict = scene_final_config(taille_image, integrateur=True)
+            scene = mi.load_dict(scene_dict)
+            image_virtuelle = mi.render(scene, spp=SPP)
+            image_ref_down = cv2.resize(image_ref, taille_image, interpolation=cv2.INTER_AREA)
+
+            verifier_superposition_difference(image_virtuelle, image_ref_down)        
+
+            # afficher_rendu_mitsuba("./donnees_calibration/images/raw/DB0A0001.CR2", "./non", int(args.n_iteration))
+        else:
+            print("Commande inconnue")
+            return
 
     else:
+        
         print("Erreur : il faut choisir une action !")
         return
 
