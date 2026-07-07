@@ -22,7 +22,6 @@ def redressement_image(image, matrice, distorsion):
     return cv2.undistort(image, matrice, distorsion, None, new_matrice)
 
 def obtenir_image(fname):
-
     with rawpy.imread(fname) as raw:
 
             img_rgb = raw.postprocess(

@@ -1,0 +1,12 @@
+calibration :
+goutte -c -s ./donnees_calibration/images/ -d ./donnees_calibration/resultat
+
+triangulisation :
+goutte -t -s ./donnees_calibration/images -js ./donnees_calibration/resultat/calibration_res.json
+21 -> cercle lumineux vue A
+22 -> cercle lumineux vue B
+
+
+forward :
+goutte -p -d ./resultats/
+

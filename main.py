@@ -1,120 +1,114 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 
 import argparse
-import cv2
-import mitsuba as mi
-import numpy as np
+from core.calibration import pipeline_extraction_calibration, ajouter_xyz
+from core.jumelle import afficher_rendu_numpy
+from core.scene import afficher_modelisation_forward
+from core.optmisation import pipeline_gradient
+from core.alignement import pipeline_alignement
+from constantes.constantes import HAUTEUR_IMAGE, LARGEUR_IMAGE
+from core.triangulation import pipeline_triangulation
+
+import os
+from core.outil import obtenir_image
+# from core.optmisation import extraire_masque_goutte_opaque
 from matplotlib import pyplot as plt
-from constantes.constantes import VARIANT, SPP
-from core.affichage import afficher_modelisation, afficher_calibration,\
-                           afficher_rendu_numpy, afficher_rendu_mitsuba
-from core.optmisation import verifier_superposition_difference
-from core.outil import obtenir_image, obtenir_taille
-from core.scene import scene_final_config
+
+def setup_args():
+    parser = argparse.ArgumentParser(description="Pipeline de traitement optique CORIA.")
+    parser.add_argument("-c", "--calibration", action="store_true", help="Lance la calibration")
+    parser.add_argument("-np", "--numpy", help="Affiche le repère sur une image spécifique")
+    parser.add_argument("-j", "--jumeau", action="store_true", help="Génère la scène jumelle")
+    
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("-aj", "--ajouter", action="store_true", help="Ajoute une image avec ses coordonnées XYZ dans le JSON")
+    group.add_argument("-p", "--preview", action="store_true", help="Rendu forward")
+    group.add_argument("-a", "--alignement", help="Vérifie l'alignement")
+    group.add_argument("-i", "--inversed", action="store_true", help="Rendu inverse")
+    group.add_argument("-t", "--triangulation", action="store_true", help="Calcule la distance de la lumière")
+    
+    parser.add_argument("-s", "--source", default="./donnees", help="Dossier source")
+    parser.add_argument("-d", "--destination", default="./resultats", help="Dossier destination")
+    parser.add_argument("-js", "--json", default="./donnees_calibration/calibration.json", help="Fichier JSON de calibration")
+    return parser.parse_args()
+
+#grand cercle, aiguille, caustique
+#fit de cercle
+#celui de l'aiguille en dehors
+#causitque très petit
+#fond pas fermé
 
 def main():
-    """
-    Point d'entrée du programme.
-    Calibre la caméra à partir d'images de damier et affiche les résultats.
-    """
-    
-    mi.set_variant(VARIANT)
-
     args = setup_args()
 
     if args.calibration:
-        print(f"\nCalibration en cours depuis {args.source}...\n")
-        afficher_calibration("./donnees_calibration/resultat/donnees.json",
-                    "./donnees_calibration/images/raw",
-                    "./donnees_calibration/images/aiguille/")
-        chemin_json_res = "./donnees_calibration/resultat/"
-        afficher_rendu_numpy("./donnees_calibration/images/aiguille", chemin_json_res)
+        print("================== DÉBUT CALIBRATION ==================")
+        pipeline_extraction_calibration(args.source, args.destination)
+        print("================== FIN CALIBRATION ===================")
 
-    elif args.preview or args.inversed:
-        print("--- Mode Modélisation ---")
+    elif args.ajouter:
+        print("================== AJOUT COORDONNÉES ==================")
+        # On cible explicitement le bon fichier de base de données
+        chemin_donnees = "./donnees_calibration/resultat/donnees.json"
+        ajouter_xyz(chemin_donnees)
+        print("=======================================================")
+    elif args.numpy:
+        print("================== AFFICHAGE REPÈRE ===================")
+        afficher_rendu_numpy(args.numpy, args.destination)
+        print("=======================================================")
 
-        if args.preview:
-            print("Veuillez nous donner les dimensions de l'image :")
-            hauteur = int(input("   - Hauteur : ").strip())
-            largeur = int(input("   - Largeur : ").strip())
-            print("Lancement du rendu forward...")
-            afficher_modelisation((largeur, hauteur), args.destination)
+    elif args.alignement:
+        print("================== VÉRIFICATION ALIGNEMENT ============")
+        pipeline_alignement(args.source, args.destination, args.alignement, args.json)
+        print("=======================================================")
 
-        elif args.inversed:
-            print("Lancement du rendu inverse...")
-            image_ref = obtenir_image("./donnees_calibration/images/raw/DB0A0001.CR2")
-            taille_image = (obtenir_taille(image_ref))
-            scene_dict = scene_final_config(taille_image, integrateur=True)
-            scene = mi.load_dict(scene_dict)
-            image_virtuelle = mi.render(scene, spp=SPP)
-            image_ref_down = cv2.resize(image_ref, taille_image, interpolation=cv2.INTER_AREA)
-
-            verifier_superposition_difference(image_virtuelle, image_ref_down)        
-
-            # afficher_rendu_mitsuba("./donnees_calibration/images/raw/DB0A0001.CR2", "./non", int(args.n_iteration))
-        else:
-            print("Commande inconnue")
-            return
-
+    elif args.inversed:
+        print("================== LANCEMENT RENDU INVERSE ============")
+        pipeline_gradient(args.source, args.destination, args.json)
+        print("=======================================================")
+    
+    elif args.preview:
+        print("================== LANCEMENT RENDU PREVIEW ============")
+        afficher_modelisation_forward((LARGEUR_IMAGE, HAUTEUR_IMAGE), args.destination, args.json)
+        print("=======================================================")
+    
+    elif args.triangulation:
+        print("\n================ MENU DE TRIANGULATION ================")    
+        pipeline_triangulation(args.source, args.json)
+    
     else:
+        print("Erreur : Aucune commande valide choisie.")
+
+def test():
+    numero_image = "0021"
+    chemin_test = f"./donnees_calibration/images/DB0A{numero_image}.CR2"
+    
+    print(f"Chargement de l'image : {chemin_test} ...")
+    
+    if not os.path.exists(chemin_test):
+        print(f"Erreur : Le fichier {chemin_test} est introuvable.")
+    else:
+        # Chargement de l'image (en format numpy)
+        image_rgb = obtenir_image(chemin_test)
         
-        print("Erreur : il faut choisir une action !")
-        return
-
-def setup_args():
-
-    parser = argparse.ArgumentParser(description="Je n'ai pas d'idée.")
-    
-    parser.add_argument(
-        "-c", "--calibration",
-        action="store_true",
-        help="Lance le calibrage."
-    )
-
-    group = parser.add_mutually_exclusive_group()
-    group.add_argument(
-        "-p",
-        "--preview",
-        action="store_true",
-        help="Affiche le rendu forward"
-                    )
-    
-    group.add_argument(
-        "-i",
-        "--inversed",
-        action="store_true",
-        help="Lance le rendu inverse"
-    )
-
-    parser.add_argument(
-        "-s",
-        "--source",
-        default="./images",
-        help="Dosssier source."
-    )
-
-    parser.add_argument(
-        "-d",
-        "--destination",
-        default="./resultats",
-        help="Dossier destination."
-    )
-
-    parser.add_argument(
-        "-n",
-        "--n_iteration",
-        default=50,
-        help="Nombre d'itérations pour l'inversion."
-    )
-
-    parser.add_argument(
-        "-nf",
-        "--nom_fichier",
-        default="goutte.CR2",
-        help="Nom du fichier."
-    )
-
-    return parser.parse_args()
+        # Application de l'extraction
+        masque = extraire_masque_goutte_opaque(image_rgb)
+        
+        # Affichage du résultat
+        plt.figure(figsize=(12, 6))
+        
+        plt.subplot(1, 2, 1)
+        plt.title("Photo Originale")
+        plt.imshow(image_rgb)
+        plt.axis("off")
+        
+        plt.subplot(1, 2, 2)
+        plt.title("Masque Extrait (Cible Mitsuba)")
+        plt.imshow(masque, cmap="gray", vmin=0, vmax=1)
+        plt.axis("off")
+        
+        plt.tight_layout()
+        plt.show()
 
 if __name__ == "__main__":
     main()
