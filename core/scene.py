@@ -45,7 +45,8 @@ def disque_config(rayon_disque, pos_x, pos_y, pos_z, cam_pos, intensite_lumiere=
         origin=[pos_x, pos_y, pos_z],
         target=cam_pos,
         up=[0, 1, 0]
-    )
+    ) @ T.rotate([0, 1, 0], 180)
+    
     # mise a l'echelle du disque
     matrice_echelle = T.scale([rayon_disque, rayon_disque, 1.0])
     
@@ -91,7 +92,7 @@ def scene_final_config(taille_image, chemin_opti_json=None, inclure_aiguille=Fal
     # initialisation de la configuration de base de la scene
     scene_dict = scene_config()
         
-    # chargement des parametres de calibration depuis le json
+    # chargement des parametres de calibration depuis le fichier json
     chemin_calib = "./donnees_calibration/resultat/calibration_res.json"
     fov_y = 45.0
     transform_cam = T.look_at(origin=[0, 0, 40], target=[0, 0, 0], up=[0, 1, 0])
@@ -100,17 +101,17 @@ def scene_final_config(taille_image, chemin_opti_json=None, inclure_aiguille=Fal
         try:
             with open(chemin_calib, "r", encoding="utf-8") as f:
                 calib_data = json.load(f)
-            # extraction des donnees de la vue a par defaut
+            # extraction des donnees de la vue par defaut
             mat_k = np.array(calib_data["A"]["matrice_intrinseque_K"])
             rvec = np.array(calib_data["A"]["rvec"])
             tvec = np.array(calib_data["A"]["tvec"])
             
-            # calcul du fov correct a partir de la matrice intrinseque
+            # calcul du champ de vision correct a partir de la matrice intrinseque
             cy = mat_k[1, 2]
             fy = mat_k[1, 1]
             fov_y = 2.0 * math.degrees(math.atan(cy / fy))
             
-            # conversion de la rotation opencv en matrice 3x3
+            # conversion de la rotation opencv en matrice
             rot_mat, _ = cv2.Rodrigues(rvec)
             
             # construction de la matrice de pose de la camera opencv
@@ -119,20 +120,17 @@ def scene_final_config(taille_image, chemin_opti_json=None, inclure_aiguille=Fal
             mat_pose_cv[:3, 3] = -rot_mat.T @ tvec.flatten()
             
             # matrice de correction pour passer de opencv a mitsuba
-            # opencv: x droite, y bas, z avant
-            # mitsuba: x droite, y haut, z arriere
+            # repere source axe des abscisses a droite axe des ordonnees en bas axe de profondeur en avant
+            # repere cible axe des abscisses a droite axe des ordonnees en haut axe de profondeur en arriere
             correcteur = np.diag([1, -1, -1, 1])
             mat_pose_mit = mat_pose_cv @ correcteur
             
-            # utilisation de la classe de transformation scalaire statique pour eviter le bug de type dans load_dict
+            # utilisation de la classe de transformation scalaire statique pour eviter le bug de type lors du chargement du dictionnaire
             transform_cam = T(mat_pose_mit)
         except Exception as e:
             print(f"attention (calibration) : {e}")
             
-    # ajout du capteur camera a la scene mitsuba
-    scene_dict["sensor"] = sensor_config(taille_image, fov_y, transform_cam, spp=SPP)
-    
-    # gestion des corrections issues de l'optimisation
+    # initialisation des corrections et echelles par defaut
     corr_d = [0.0, 0.0, 0.0]
     scale_d = 1.0
     corr_a = [0.0, 0.0, 0.0]
@@ -140,6 +138,8 @@ def scene_final_config(taille_image, chemin_opti_json=None, inclure_aiguille=Fal
     corr_g = [0.0, 0.0, 0.0]
     scale_g = 1.0
     
+    # lecture des corrections et echelles depuis le fichier json d'optimisation si disponible pour le disque, l'aiguille et la goutte
+
     if chemin_opti_json and os.path.exists(chemin_opti_json):
         try:
             with open(chemin_opti_json, "r", encoding="utf-8") as f:
@@ -158,12 +158,11 @@ def scene_final_config(taille_image, chemin_opti_json=None, inclure_aiguille=Fal
     else :
         print("Aucun JSON d'optimisation trouvé. Les valeurs par défaut seront utilisées.")
 
-            
-    # extraction de la position 3d de la camera
+    # extraction de la position de la camera dans l espace
     vecteur_translation = transform_cam.translation()
     pos_camera = np.array(vecteur_translation).flatten().tolist()
 
-    # chargement de la position triangulee du disque (source lumineuse)
+    # chargement de la position triangulee de la source lumineuse
     pos_x_d, pos_y_d, pos_z_d = 0.0, 0.0, 0.0
     if os.path.exists(chemin_calib):
         try:
@@ -176,19 +175,25 @@ def scene_final_config(taille_image, chemin_opti_json=None, inclure_aiguille=Fal
         except Exception:
             pass
 
-    # application des corrections de l'optimiseur
+    # application des corrections de l optimiseur
     final_x_d = pos_x_d + corr_d[0]
     final_y_d = pos_y_d + corr_d[1]
     final_z_d = pos_z_d + corr_d[2]
+    
+    # correction de l orientation de la camera pour pointer vers le disque 
+    cible_disque = [final_x_d, final_y_d, final_z_d]
+    transform_cam_orientee = T.look_at(
+        origin=pos_camera,
+        target=cible_disque,
+        up=[0, 1, 0]
+    )
+    
+    # ajout du capteur oriente a la scene mitsuba
+    scene_dict["sensor"] = sensor_config(taille_image, fov_y, transform_cam_orientee, spp=SPP)
 
-    # filet de securite anti-ecran noir : verification de la profondeur
-    print(f"\n[INFO] Position Caméra : Z = {pos_camera[2]:.2f} mm")
-    print(f"[INFO] Position Disque : Z = {final_z_d:.2f} mm\n")
-    # if final_z_d > pos_camera[2]:
-    #     print("\n!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!")
-    #     print("ALERTE : Le disque est place DERRIERE la camera !")
-    #     print("Le rendu sera 100% noir. Votre triangulation est fausse.")
-    #     print("!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\n")
+    # filet de securite anti ecran noir par verification de la profondeur
+    print(f"\nPosition Caméra : Z = {pos_camera[2]:.2f} mm")
+    print(f"Position Disque : Z = {final_z_d:.2f} mm\n")
 
     # configuration et positionnement du disque
     scene_dict["disque"] = disque_config(
@@ -199,7 +204,7 @@ def scene_final_config(taille_image, chemin_opti_json=None, inclure_aiguille=Fal
         cam_pos=pos_camera
     )
     
-    # inclusion conditionnelle de l'aiguille et de sa pointe triangulee
+    # inclusion conditionnelle de l aiguille et de sa pointe triangulee
     if inclure_aiguille:
         pos_x_a, pos_y_a, pos_z_a = 0.0, 0.0, 0.0
         if os.path.exists(chemin_calib):
@@ -207,7 +212,6 @@ def scene_final_config(taille_image, chemin_opti_json=None, inclure_aiguille=Fal
                 with open(chemin_calib, "r", encoding="utf-8") as f:
                     calib_data = json.load(f)
                 if "aiguille_3D" in calib_data:
-                    # pos_x_a = 9
                     pos_x_a = calib_data["aiguille_3D"][0]
                     pos_y_a = calib_data["aiguille_3D"][1]
                     pos_z_a = calib_data["aiguille_3D"][2]

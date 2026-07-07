@@ -77,7 +77,7 @@ def calibrer_camera(chemin_donnees_json, dico_pointes_2d, h, w):
         camera_pos_world = [float(C_opencv[0, 0]), float(-C_opencv[1, 0]), float(C_opencv[2, 0])]
         camera_target_world = [float(Target_opencv[0, 0]), float(-Target_opencv[1, 0]), float(Target_opencv[2, 0])]
         
-        print(f"\n[SUCCÈS] Coordonnées calculées pour la vue {vue} :")
+        print(f"\nCoordonnées calculées pour la vue {vue} :")
         print(f"  -> Position Caméra : X = {camera_pos_world[0]:.3f} mm, Y = {camera_pos_world[1]:.3f} mm, Z = {camera_pos_world[2]:.3f} mm")
         
         distance[vue] = [float(camera_pos_world[0]), float(camera_pos_world[1]), float(camera_pos_world[2])]
@@ -240,7 +240,7 @@ def afficher_espace_3D_jumeau(chemin_json_res):
 
 def sauvegarder_visualisation_aiguille(image, contour_brut, s_regulier, x_reg, y_reg, dx_ds, dy_ds, chemin_source, dico_pointes, dossier_sortie="./donnees_calibration/images/aiguille"):
     fig, axes = plt.subplots(1, 3, figsize=(16, 5))
-    numero = chemin_source[29:]
+    numero = chemin_source[-12:]
     cv2.circle(image, center=(int(dico_pointes[numero][0]), int(dico_pointes[numero][1])), radius=30, color=(0, 0, 255), thickness=2)
     axes[0].imshow(image, cmap='gray')
     axes[0].plot(contour_brut[:, 1], contour_brut[:, 0], 'r-', linewidth=1.5)
@@ -264,7 +264,7 @@ def pipeline_extraction_calibration(source, destination):
     dico_pointes = {}
     h_img, w_img = None, None
     images = glob.glob(os.path.join(source, "*.CR2")) + glob.glob(os.path.join(source, "*.cr2"))
-    
+    # print(sorted(images))
     for chemin in sorted(images):
         nom = os.path.basename(chemin)
         img_gray = cv2.cvtColor(obtenir_image(chemin), cv2.COLOR_BGR2GRAY)
@@ -280,4 +280,4 @@ def pipeline_extraction_calibration(source, destination):
     with open(f"{destination}/calibration_res.json", "w") as f:
         json.dump(res_calib, f, indent=4)
     if res_calib:
-        print("Calibration terminée et sauvegardée.")
+        print("\nCalibration terminée et sauvegardée.")

@@ -15,7 +15,7 @@ ISO = 500  # ISO de la caméra
 TEMPS_EXPOSITION = 100  # Temps expo en centieme
 TAILLE_PIXEL = 0.005
 
-RAYON_DISQUE = 100  # Rayon du disque en mm
+RAYON_DISQUE = 40  # Rayon du disque en mm
 
 RAYON_GOUTTE = 0.05  # Rayon de la goutte en mm
 

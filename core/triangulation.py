@@ -154,27 +154,26 @@ def trouver_pointe_aiguille_fond_lumineux(image_rgb, afficher=False):
 def trianguler_point(pt_A, pt_B, P_A, P_B):
     """
     Triangule un point 3D à partir de ses projections 2D sur deux caméras.
-    Applique un formatage mathématique strict (float64, dimension 2x1) 
-    pour éviter les crashs de surcharge d'OpenCV.
+    Applique un formatage mathématique strict et robuste aux différentes 
+    structures de données (tuple, list, numpy array 1D ou 2D).
     """
-    # 1. Formatage des matrices de projection en tableaux numpy (float64)
+    # 1. Formatage des matrices de projection
     matrice_P_A = np.array(P_A, dtype=np.float64)
     matrice_P_B = np.array(P_B, dtype=np.float64)
 
-    # 2. Formatage des points 2D en vecteurs colonnes (2 lignes, 1 colonne)
-    # On force le type float64 car cv2.triangulatePoints le requiert
-    pt_2D_A = np.array([[float(pt_A[0])], 
-                        [float(pt_A[1])]], dtype=np.float64)
-                        
-    pt_2D_B = np.array([[float(pt_B[0])], 
-                        [float(pt_B[1])]], dtype=np.float64)
+    # 2. Blindage et formatage des points 2D
+    # .flatten() écrase n'importe quelle structure (ex: [[x], [y]] ou (x, y)) en un tableau 1D pur
+    flat_A = np.array(pt_A, dtype=np.float64).flatten()
+    flat_B = np.array(pt_B, dtype=np.float64).flatten()
+    
+    # On reconstruit la matrice colonne 2x1 exigée par OpenCV en toute sécurité
+    pt_2D_A = flat_A.reshape(2, 1)
+    pt_2D_B = flat_B.reshape(2, 1)
 
     # 3. Triangulation mathématique
-    # point_4D est renvoyé en coordonnées homogènes (X, Y, Z, W)
     point_4D = cv2.triangulatePoints(matrice_P_A, matrice_P_B, pt_2D_A, pt_2D_B)
 
     # 4. Conversion des coordonnées homogènes vers cartésiennes (3D)
-    # On divise X, Y et Z par W (point_4D[3])
     point_3D = point_4D[:3] / point_4D[3]
 
     # Retourne un tableau plat [x, y, z] pour être facilement utilisable
