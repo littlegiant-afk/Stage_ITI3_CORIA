@@ -1,30 +1,17 @@
-# Parametres de modelisation
-VARIANT = "llvm_ad_rgb"  # Variante de Mitsuba à utiliser
+"""Constantes globales du pipeline (rendu Mitsuba, optique de la scène, résolution)."""
 
-# Camera -> Goutte -> Disque -> Aiguille
-HAUTEUR_CAMERA = 0.0  # Hauteur de la caméra en mm
+# --- Rendu Mitsuba ---
+VARIANT = "llvm_ad_rgb"      # Variante de calcul Mitsuba
+SPP = 64                      # Échantillons par pixel (qualité du rendu)
+FOND = 0.0                    # Radiance ambiante de fond (débusque les objets noirs dans l'ombre)
 
-OA_P = 400
-OA = 340
-# FOCAL = (OA_P * OA) / (OA_P - OA)
-FOCAL = 150
+LARGEUR_IMAGE = 512           # Largeur de rendu en pixels
+HAUTEUR_IMAGE = 341           # Hauteur de rendu en pixels
 
-RADIUS = 35.0  # Rayon de l'ouverture en mm
-DISTANCE_FOCUS = 2.0  # Distance de mise au point en mm
-ISO = 500  # ISO de la caméra
-TEMPS_EXPOSITION = 100  # Temps expo en centieme
-TAILLE_PIXEL = 0.005
+# --- Scène physique ---
+LONGUEUR_AIGUILLE = 30.0      # Longueur du cylindre représentant l'aiguille, en mm
+INTENSITE_LUMIERE = 1         # Intensité radiative du disque lumineux (émetteur)
 
-RAYON_DISQUE = 40  # Rayon du disque en mm
-
-RAYON_GOUTTE = 0.05  # Rayon de la goutte en mm
-
-DIAMETRE_AIGUILLE = 0.9 # Diamètre de l'aiguille en mm
-
-IOR_EAU = 1.33  # Indice de réfraction de l'eau
-IOR_AIR = 1.0  # Indice de réfraction de l'air
-INTENSITE_LUMIERE = 1  # Intensité de la lumière émise par le disque
-
-LARGEUR_IMAGE = 512  # Largeur de l'image en pixels
-HAUTEUR_IMAGE = 341  # Hauteur de l'image en pixels
-SPP = 64  # Samples per pixel
+# --- Optique de la goutte ---
+IOR_EAU = 1.33                 # Indice de réfraction de l'eau
+IOR_AIR = 1.0                  # Indice de réfraction de l'air
