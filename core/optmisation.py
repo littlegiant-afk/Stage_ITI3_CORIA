@@ -12,7 +12,7 @@ from matplotlib import pyplot as plt
 from core.scene import scene_final_config
 from core.outil import obtenir_image, obtenir_taille
 from constantes.constantes import SPP
-
+from core.logger import Log
 
 def extraire_masque_disque_robuste(image_gray):
     """Génère un masque de vérité terrain du disque lumineux (cercle englobant plein, sans
@@ -54,7 +54,7 @@ def maj_json_optimisation(chemin_json, element, correction_xyz, scale):
         json.dump(donnees, f, indent=4, ensure_ascii=False)
 
 
-def optimisation_disque(chemin_photo_sans_aiguille, chemin_opti_json, nb_iterations):
+def optimisation_disque(chemin_photo_sans_aiguille, chemin_calib_json, chemin_opti_json, nb_iterations):
     """
     Optimise l'échelle du disque lumineux par descente de gradient (rendu différentiable),
     en comparant le rendu virtuel à un masque de vérité terrain extrait de la photo réelle
@@ -72,7 +72,7 @@ def optimisation_disque(chemin_photo_sans_aiguille, chemin_opti_json, nb_iterati
     mask_filled = extraire_masque_disque_robuste(gray_ref)
     ref_tensor = mi.TensorXf(np.stack([mask_filled] * 3, axis=-1).astype(np.float32) / 255.0)
 
-    scene_dict = scene_final_config(taille_image, chemin_opti_json=chemin_opti_json,
+    scene_dict = scene_final_config(taille_image, chemin_calib_json=chemin_calib_json, chemin_opti_json=chemin_opti_json,
                                      inclure_aiguille=False, integrateur=True)
     scene_dict['integrator'] = {'type': 'prb_projective', 'max_depth': 3, 'sppi': 0}
     scene = mi.load_dict(scene_dict)
@@ -89,7 +89,8 @@ def optimisation_disque(chemin_photo_sans_aiguille, chemin_opti_json, nb_iterati
     historique = []
     for i in range(nb_iterations):
         sca = mi.Transform4f.scale([opt["s"], opt["s"], opt["s"]])
-        params[cle_disque] = sca @ transform_initiale_disque
+        deplacement = mi.Transform4f.translate([opt["x"], opt["y"], opt["z"]])
+        params[cle_disque] = transform_initiale_disque @ deplacement
         params.update()
 
         image_virtuelle = mi.render(scene, params, spp=SPP, seed=i)
@@ -110,74 +111,9 @@ def optimisation_disque(chemin_photo_sans_aiguille, chemin_opti_json, nb_iterati
     return historique
 
 
-def optimisation_aiguille(chemin_photo_avec_aiguille, chemin_opti_json, nb_iterations):
+def pipeline_gradient(chemin_photos, chemin_destination, chemin_calib_json="./donnees_calibration/calibration.json", chemin_opti_json="./resultats/optimisation/opti.json"):
     """
-    Optimise la position (X, Y, Z) et l'échelle (longueur) de l'aiguille par descente de
-    gradient, en comparant le rendu virtuel à un masque binaire (Otsu) de la photo réelle
-    (avec aiguille).
-
-    Retourne (historique, rendu final), ou ([], None) si l'aiguille n'est pas paramétrable
-    dans la scène (introuvable dans le graphe Mitsuba).
-    """
-    print("\n====== PASSE 2 : Optimisation de l'aiguille ======")
-
-    image_ref = obtenir_image(chemin_photo_avec_aiguille)
-    taille_image = obtenir_taille(image_ref)
-    image_ref_down = cv2.resize(image_ref, taille_image, interpolation=cv2.INTER_AREA)
-    gray_ref = cv2.cvtColor(image_ref_down, cv2.COLOR_RGB2GRAY) if len(image_ref_down.shape) == 3 else image_ref_down
-
-    _, thresh = cv2.threshold(gray_ref, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-    ref_tensor = mi.TensorXf(np.stack([thresh] * 3, axis=-1).astype(np.float32) / 255.0)
-
-    scene_dict = scene_final_config(taille_image, chemin_opti_json=chemin_opti_json,
-                                     inclure_aiguille=True, integrateur=True)
-    scene_dict['integrator'] = {'type': 'prb_projective', 'max_depth': 3, 'sppi': 0}
-    scene = mi.load_dict(scene_dict)
-    params = mi.traverse(scene)
-
-    cle_aiguille = "aiguille.to_world"
-    if cle_aiguille not in params:
-        print("[ ! ] Paramètre de l'aiguille introuvable dans la scène.")
-        return [], None
-
-    transform_initiale_aiguille = mi.Transform4f(params[cle_aiguille])
-
-    opt = mi.ad.Adam(lr=0.02)
-    opt["x"], opt["y"], opt["z"] = mi.Float(0.0), mi.Float(0.0), mi.Float(0.0)
-    opt["s"] = mi.Float(1.0)  # échelle conservée, pour ajuster la longueur de l'aiguille
-
-    historique = []
-    for i in range(nb_iterations):
-        s_clamped = dr.clamp(opt["s"], 0.1, 5.0)
-        tra = mi.Transform4f.translate([opt["x"], opt["y"], opt["z"]])
-        sca = mi.Transform4f.scale([s_clamped, 1.0, 1.0])
-
-        params[cle_aiguille] = tra @ transform_initiale_aiguille @ sca
-        params.update()
-
-        image_virtuelle = mi.render(scene, params, spp=SPP, seed=i)
-        image_virtuelle_clamped = dr.clamp(image_virtuelle, 0.0, 1.0)
-
-        loss = dr.mean(dr.sqr(image_virtuelle_clamped - ref_tensor))
-        dr.backward(loss)
-        opt.step()
-
-        historique.append(dr.ravel(loss)[0])
-        if i % 5 == 0 or i == nb_iterations - 1:
-            print(f"Aiguille -> Iter {i:03d} | Loss: {historique[-1]:.6f} | "
-                  f"Décalage X: {float(opt['x'][0]):.4f} mm")
-
-    correction = [float(opt["x"][0]), float(opt["y"][0]), float(opt["z"][0])]
-    maj_json_optimisation(chemin_opti_json, "aiguille", correction, float(dr.clamp(opt["s"], 0.1, 5.0)[0]))
-
-    return historique, mi.render(scene, params, spp=SPP)
-
-
-def pipeline_gradient(chemin_photos, chemin_destination, chemin_opti_json):
-    """
-    Menu interactif d'optimisation par gradient : disque et/ou aiguille, sur des photos
-    dédiées (respectivement sans et avec aiguille). Affiche et sauvegarde les courbes de
-    convergence ainsi que le rendu final optimisé.
+    Menu interactif d'optimisation par gradient.
     """
     os.makedirs(chemin_destination, exist_ok=True)
 
@@ -185,25 +121,13 @@ def pipeline_gradient(chemin_photos, chemin_destination, chemin_opti_json):
     historique_aiguille = None
     image_finale = None
 
-    print("\n========= MENU D'OPTIMISATION =========")
-    opti_disque = input("Voulez-vous optimiser le DISQUE ? (o/n) : ").strip().lower() == 'o'
-    opti_aiguille = input("Voulez-vous optimiser l'AIGUILLE ? (o/n) : ").strip().lower() == 'o'
+    Log.step("OPTIMISATION DU DISQUE")
 
-    if not opti_disque and not opti_aiguille:
-        print("[ ! ] Aucune optimisation sélectionnée.")
-        return
+    numero = Log.ask("Numéro de la photo SANS aiguille (ex: 0022) :").strip()
+    nb_iterations = int(Log.ask("Veuillez donner le nombre d'itérations (ex: 60) :").strip())
 
-    nb_iterations = int(input("Veuillez donner le nombre d'itérations (ex: 60) : ").strip())
-
-    if opti_disque:
-        numero = input("Numéro de la photo SANS aiguille (ex: 0022) : ").strip()
-        chemin_photo_sans_aiguille = os.path.join(chemin_photos, f"DB0A{numero}.CR2")
-        historique_disque = optimisation_disque(chemin_photo_sans_aiguille, chemin_opti_json, nb_iterations)
-
-    if opti_aiguille:
-        numero = input("Numéro de la photo AVEC aiguille (ex: 0024) : ").strip()
-        chemin_photo_avec_aiguille = os.path.join(chemin_photos, f"DB0A{numero}.CR2")
-        historique_aiguille, image_finale = optimisation_aiguille(chemin_photo_avec_aiguille, chemin_opti_json, nb_iterations)
+    chemin_photo_sans_aiguille = os.path.join(chemin_photos, f"DB0A{numero}.CR2")
+    historique_disque = optimisation_disque(chemin_photo_sans_aiguille, chemin_calib_json, chemin_opti_json, nb_iterations)
 
     plt.figure(figsize=(15, 5))
 
@@ -211,13 +135,6 @@ def pipeline_gradient(chemin_photos, chemin_destination, chemin_opti_json):
     if historique_disque:
         plt.plot(historique_disque, color="blue")
     plt.title("Convergence - Disque")
-    plt.xlabel("Itérations")
-    plt.grid(True)
-
-    plt.subplot(1, 3, 2)
-    if historique_aiguille:
-        plt.plot(historique_aiguille, color="green")
-    plt.title("Convergence - Aiguille")
     plt.xlabel("Itérations")
     plt.grid(True)
 
@@ -233,4 +150,4 @@ def pipeline_gradient(chemin_photos, chemin_destination, chemin_opti_json):
     plt.tight_layout()
     plt.show()
 
-    print(f"[ ✓ ] Optimisation terminée : {chemin_opti_json}")
+    Log.success(f"Optimisation terminée : {chemin_opti_json}")

@@ -10,12 +10,14 @@ et enfin génération d'un maillage PLY axisymétrique pour le rendu Mitsuba.
 import os
 import struct
 import cv2
+import json
 import numpy as np
 import matplotlib.pyplot as plt
 from scipy.ndimage import gaussian_filter1d
 from scipy.signal import savgol_filter
 from scipy.integrate import solve_ivp
 from scipy.optimize import least_squares
+from core.outil import obtenir_image
 
 # Valeur de gris (0-255) en dessous de laquelle un pixel est considéré comme faisant partie
 # de la silhouette (aiguille ou goutte) plutôt que du fond.
@@ -580,3 +582,42 @@ def afficher_superposition_rayons(image_rgb, profil_cx_px, profil_y_px, profil_r
     plt.axis("off")
     plt.tight_layout()
     plt.show()
+
+def pipeline_goutte(source, destination, chemin_json):
+    """
+    Lance le pipeline de génération du maillage de la goutte.
+    """
+
+    print("\n--- GÉNÉRATION DU MAILLAGE DE LA GOUTTE ---")
+    with open(chemin_json, "r", encoding="utf-8") as f:
+        calib = json.load(f)
+
+    if "aiguille_3D" not in calib:
+        print("L'aiguille doit être triangulée avant la goutte, pour servir d'ancrage.")
+        return None
+    img_A = obtenir_image(os.path.join(source, f"DB0A{input("Numéro de l'image : ").strip()}.CR2"))
+    P_A = np.array(calib["A"]["matrice_projection_P"], dtype=np.float32)
+
+    aiguille_3D = np.array(calib["aiguille_3D"])
+    res_goutte = calculer_profil_3D_goutte(img_A, P_A, aiguille_3D)
+
+    if res_goutte is not None:
+        hauteurs, rayons, diam_g, haut_g, vol_g, params = res_goutte
+        generer_mesh_goutte_ply(hauteurs, rayons, chemin_sortie=destination, nb_segments=64)
+
+        # with open(chemin_json, "r", encoding="utf-8") as f:
+        #     calib = json.load(f)
+        calib["diametre_goutte_mm"] = float(diam_g)
+        calib["hauteur_goutte_mm"] = float(haut_g)
+        calib["tension_surface_estimee_N_m"] = float(params["tension_surface_estimee_N_m"])
+        with open(chemin_json, "w", encoding="utf-8") as f:
+            json.dump(calib, f, indent=4, ensure_ascii=False)
+
+        print("\nGoutte générée :")
+        print(f"   Diamètre max  : {diam_g:.2f} mm")
+        print(f"   Hauteur       : {haut_g:.2f} mm")
+        print(f"   Volume estimé : {vol_g:.4f} mm³")
+        print(f"   Tension de surface déduite : {params['tension_surface_estimee_N_m'] * 1000:.1f} mN/m "
+                f"(eau ≈ 72 mN/m)")
+    else:
+        print("Échec de la génération du maillage.")

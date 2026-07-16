@@ -2,8 +2,9 @@
 
 # --- Rendu Mitsuba ---
 VARIANT = "llvm_ad_rgb"      # Variante de calcul Mitsuba
-SPP = 64                      # Échantillons par pixel (qualité du rendu)
+SPP = 512                      # Échantillons par pixel (qualité du rendu)
 FOND = 0.0                    # Radiance ambiante de fond (débusque les objets noirs dans l'ombre)
+REBONDS = 20
 
 LARGEUR_IMAGE = 512           # Largeur de rendu en pixels
 HAUTEUR_IMAGE = 341           # Hauteur de rendu en pixels

@@ -12,7 +12,7 @@ from skimage.measure import find_contours
 from scipy.interpolate import interp1d
 from scipy.signal import savgol_filter
 from core.outil import obtenir_image
-
+from core.logger import Log
 
 def calibrer_camera(chemin_donnees_json, dico_pointes_2d, h, w):
     """
@@ -97,21 +97,21 @@ def calibrer_camera(chemin_donnees_json, dico_pointes_2d, h, w):
 def ajouter_xyz(chemin_donnees_calibration):
     """Ajoute interactivement la position 3D réelle (X, Y, Z en mm) associée à une photo
     de calibration dans le fichier de données JSON."""
-    point_vue = input("Point de vue : ").strip().upper()
-    numero = input("Numéro de image : ").strip()
+    point_vue = Log.ask("Point de vue (A ou B) :").strip().upper()
+    numero = Log.ask("Numéro de l'image :").strip()
 
     if not numero:
-        print("Numéro image vide.")
+        Log.error("Numéro image vide.")
         return
 
     nom_image = f"DB0A{numero.zfill(4)}.CR2"
 
     try:
-        x = float(input("Entrez la position réelle X : "))
-        y = float(input("Entrez la position réelle Y : "))
-        z = float(input("Entrez la position réelle Z : "))
+        x = float(Log.ask("Entrez la position réelle X :"))
+        y = float(Log.ask("Entrez la position réelle Y :"))
+        z = float(Log.ask("Entrez la position réelle Z :"))
     except ValueError:
-        print("Position invalide : un nombre est attendu.")
+        Log.error("Position invalide : un nombre est attendu.")
         return
 
     donnees_existantes = {}
@@ -129,7 +129,7 @@ def ajouter_xyz(chemin_donnees_calibration):
     with open(chemin_donnees_calibration, "w", encoding="utf-8") as file:
         json.dump(donnees_existantes, file, indent=4, ensure_ascii=False)
 
-    print(f"Image {nom_image} ajoutée avec succès.")
+    Log.success(f"Image {nom_image} ajoutée avec succès.")
 
 
 def extraire_derivees_aiguille(img_gray):
@@ -270,7 +270,8 @@ def pipeline_extraction_calibration(source, destination):
         img_gray = cv2.cvtColor(obtenir_image(chemin), cv2.COLOR_BGR2GRAY)
         if h_img is None:
             h_img, w_img = img_gray.shape[:2]
-        print(f"--> Traitement : {nom}")
+        
+        Log.info(f"Traitement : {nom}")
         res = extraire_derivees_aiguille(img_gray)
         if res:
             dico_pointes[nom] = trouver_pointe_aiguille(res[2], res[3], res[4])
@@ -282,4 +283,4 @@ def pipeline_extraction_calibration(source, destination):
         json.dump(res_calib, f, indent=4)
 
     if res_calib:
-        print(f"\nCalibration enregistrée dans {destination}/calibration_res.json")
+        Log.success(f"Calibration enregistrée dans {destination}/calibration_res.json")

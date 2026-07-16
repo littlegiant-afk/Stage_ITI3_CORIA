@@ -6,7 +6,7 @@ import json
 import cv2
 import numpy as np
 from core.outil import obtenir_image
-
+from core.logger import Log
 
 def generer_scene_jumelle(chemin_image, dossier_json_res, taille_axe_mm=10.0,
                            dossier_sortie="./donnees_calibration/resultat"):
@@ -87,13 +87,13 @@ def generer_scene_jumelle(chemin_image, dossier_json_res, taille_axe_mm=10.0,
 
 
 def afficher_rendu_numpy(chemin_image, dossier_sortie, dossier_json_res="./donnees_calibration/resultat/"):
-    """Demande un numéro d'image et génère son repère 3D projeté (voir
-    generer_scene_jumelle)."""
-    numero = input("Donnez un numéro d'image : ").strip()
-    chemin_image = f"{chemin_image}/DB0A{numero}.CR2"
-    print(f"--> Projection du repère 3D : {chemin_image}")
+    """Demande un numéro d'image et génère son repère 3D projeté."""
+    numero = Log.ask("Donnez un numéro d'image :").strip()
+    chemin_image_complet = f"{chemin_image}/DB0A{numero}.CR2"
+    
+    Log.info(f"Projection du repère 3D : {chemin_image_complet}")
 
-    chemin_sortie = generer_scene_jumelle(chemin_image, dossier_json_res, taille_axe_mm=10.0,
+    chemin_sortie = generer_scene_jumelle(chemin_image_complet, dossier_json_res, taille_axe_mm=10.0,
                                            dossier_sortie=dossier_sortie)
     if chemin_sortie:
-        print(f"[ ✓ ] Repère généré : {chemin_sortie}")
+        Log.success(f"Repère généré : {chemin_sortie}")

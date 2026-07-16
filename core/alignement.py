@@ -11,7 +11,7 @@ from core.outil import obtenir_taille, obtenir_image
 from core.scene import scene_final_config
 from core.goutte import corriger_position_aiguille_3D
 from constantes.constantes import SPP
-
+from core.logger import Log
 
 def extraire_contours_robustes(image_gray):
     """Binarise (Otsu) et extrait les contours (Canny) d'une image en niveaux de gris, après
@@ -82,39 +82,33 @@ def verifier_alignement_robuste(image_ref, image_virtuelle, chemin_sauvegarde=No
     return iou, chamfer
 
 
-def pipeline_alignement(chemin_image, chemin_res, numero, chemin_calib_json, chemin_opti_json=None):
+def pipeline_alignement(chemin_image, chemin_res, numero, chemin_calib_json, chemin_opti_json="./resultats/optimisation/opti.json"):
     """
     Vérifie l'alignement entre le rendu forward et une photo réelle : demande la
     configuration de la scène (aiguille, goutte), corrige la position 3D de l'aiguille pour
-    coller à la photo, rend la scène et affiche les scores IoU / Chamfer.
+    coller à la photo, rend la scène et affiche les scores IoU / Chamfer.    
     """
     chemin_image_complete = f"{chemin_image}/DB0A{numero}.CR2"
     image_ref = obtenir_image(chemin_image_complete)
     taille_image = obtenir_taille(image_ref)
 
-    # Vue collectée pour une future correction de distorsion (non encore appliquée : les
-    # matrices caméra ne portent pas de distorsion mesurée à ce stade du projet).
-    vue = input("Veuillez indiquer la vue (A ou B) pour la correction de distorsion : ").strip().upper()
+    # n'est pas pris en compte
+    vue = Log.ask("Veuillez indiquer la vue (A ou B) pour la correction de distorsion :").strip().upper()
 
     try:
         with open(chemin_calib_json, "r", encoding="utf-8") as f:
             calib_data = json.load(f)
     except Exception as e:
-        print(f"Impossible de charger la calibration : {e}")
+        Log.error(f"Impossible de charger la calibration : {e}")
 
-    inclure_aiguille = input("Voulez-vous inclure l'aiguille dans la scène ? (o/n) : ").strip().lower() == 'o'
+    inclure_aiguille = Log.ask("Voulez-vous inclure l'aiguille dans la scène ? (o/n) :").strip().lower() == 'o'
     inclure_goutte = False
+    
     if inclure_aiguille:
-        inclure_goutte = input("Voulez-vous inclure la goutte dans la scène ? (o/n) : ").strip().lower() == 'o'
+        inclure_goutte = Log.ask("Voulez-vous inclure la goutte dans la scène ? (o/n) :").strip().lower() == 'o'
     else:
-        print("Pas d'aiguille -> pas de goutte (elle s'y accroche), question sautée.")
+        Log.warning("Pas d'aiguille -> pas de goutte (elle s'y accroche), question sautée.")
 
-    # Correction ponctuelle de la position 3D de l'aiguille (voir
-    # core.goutte.corriger_position_aiguille_3D) : la position triangulée à la calibration
-    # peut diverger nettement de la position réelle sur une photo donnée. Sans cette
-    # correction, la goutte peut avoir la bonne forme mais être rendue légèrement au mauvais
-    # endroit, dégradant le score d'alignement (Chamfer) indépendamment de la qualité de la
-    # reconstruction de la goutte elle-même.
     correction_aiguille_xyz = None
     if inclure_aiguille:
         try:
@@ -124,11 +118,9 @@ def pipeline_alignement(chemin_image, chemin_res, numero, chemin_calib_json, che
             aiguille_3D = np.array(calib_data["aiguille_3D"])
             correction_aiguille_xyz = corriger_position_aiguille_3D(image_ref, P_A, aiguille_3D)
             if abs(correction_aiguille_xyz[0]) > 0.05:
-                print(f"\nCorrection de position aiguille appliquée : "
-                      f"{correction_aiguille_xyz[0]:+.2f}mm en X (position triangulée décalée "
-                      f"par rapport à la position réelle sur cette photo).")
+                Log.info(f"Correction de position aiguille appliquée : {correction_aiguille_xyz[0]:+.2f}mm en X")
         except Exception as e:
-            print(f"Correction de position aiguille impossible : {e}")
+            Log.error(f"Correction de position aiguille impossible : {e}")
 
     scene_dict = scene_final_config(
         taille_image, chemin_calib_json=chemin_calib_json, chemin_opti_json=chemin_opti_json,
@@ -136,7 +128,7 @@ def pipeline_alignement(chemin_image, chemin_res, numero, chemin_calib_json, che
         correction_aiguille_xyz=correction_aiguille_xyz
     )
 
-    print("Rendu et vérification de l'alignement...")
+    Log.info("Rendu et vérification de l'alignement en cours...")
 
     scene = mi.load_dict(scene_dict)
     image_virtuelle = np.array(mi.render(scene, spp=SPP))
@@ -149,12 +141,12 @@ def pipeline_alignement(chemin_image, chemin_res, numero, chemin_calib_json, che
 
     iou, chamfer = verifier_alignement_robuste(image_ref_down, image_virtuelle_8u, chemin_sauvegarde=chemin_res)
 
-    print("============================================================")
-    print(f" - Score IoU      : {iou:.4f}  (cible > 0.85)")
-    print(f" - Dist. Chamfer  : {chamfer:.2f} px  (cible < 5.0 px)")
+    Log.info(f"Score IoU     : {iou:.4f}  (cible > 0.85)")
+    Log.info(f"Dist. Chamfer : {chamfer:.2f} px  (cible < 5.0 px)")
+    
     if chamfer < 5.0:
-        print(" -> Rendu et réalité : très bien alignés.")
+        Log.success("Rendu et réalité : très bien alignés.")
     elif chamfer < 10.0:
-        print(" -> Rendu et réalité : alignement moyen.")
+        Log.warning("Rendu et réalité : alignement moyen.")
     else:
-        print(" -> Rendu et réalité : mauvais alignement détecté !")
+        Log.error("Rendu et réalité : mauvais alignement détecté !")

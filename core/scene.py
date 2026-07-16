@@ -10,7 +10,8 @@ import numpy as np
 import mitsuba as mi
 
 from constantes.constantes import VARIANT, INTENSITE_LUMIERE, IOR_AIR, IOR_EAU, \
-                                  SPP, LONGUEUR_AIGUILLE, FOND
+                                  SPP, LONGUEUR_AIGUILLE, FOND, REBONDS
+from core.logger import Log
 
 mi.set_variant(VARIANT)
 from mitsuba import ScalarTransform4f as T
@@ -21,7 +22,7 @@ def scene_config():
     (débusque les objets noirs dans l'ombre)."""
     return {
         'type': 'scene',
-        'integrator': {'type': 'path', "max_depth": 5},
+        'integrator': {'type': 'path', "max_depth": REBONDS},
         'ambient': {
             'type': 'constant',
             'radiance': {'type': 'rgb', 'value': [FOND, FOND, FOND]}
@@ -93,9 +94,9 @@ def goutte_config(chemin_ply, pos_x, pos_y, pos_z, scale, ior_eau=IOR_EAU, ior_a
     }
 
 
-def scene_final_config(taille_image, chemin_calib_json, chemin_opti_json=None,
+def scene_final_config(taille_image, chemin_calib_json, chemin_opti_json="./resultats/optimisation/opti.json",
                         inclure_aiguille=False, inclure_goutte=False, integrateur=True,
-                        chemin_ply="goutte.ply", correction_aiguille_xyz=None):
+                        chemin_ply="./resultats/ply/goutte.ply", correction_aiguille_xyz=None):
     """
     Construit le dictionnaire de scène Mitsuba complet : caméra calibrée, disque lumineux,
     et optionnellement aiguille et goutte.
@@ -164,7 +165,7 @@ def scene_final_config(taille_image, chemin_calib_json, chemin_opti_json=None,
                 calib_data = json.load(f)
             if "lumiere_3D" in calib_data:
                 pos_x_d, pos_y_d, pos_z_d = calib_data["lumiere_3D"]
-                rayon_disque = calib_data["diametre_disque_mm"] * 0.98 / 2  # marge pour le halo
+                rayon_disque = calib_data["diametre_disque_mm"] * 1 / 2  # marge pour le halo
         except Exception:
             pass
 
@@ -220,18 +221,16 @@ def scene_final_config(taille_image, chemin_calib_json, chemin_opti_json=None,
 
 def afficher_modelisation_forward(taille_image, path_to_results, chemin_calib_json):
     """
-    Menu interactif : construit la scène (aiguille et/ou goutte, au choix), effectue le
-    rendu forward et l'affiche, puis sauvegarde l'image sous
-    `path_to_results/goutte_rendu_forward.png`.
+    Menu interactif : construit la scène, effectue le rendu forward et l'affiche.
     """
-    print("\n======= CONFIGURATION DE LA SCÈNE JUMELLE =======")
- 
-    inclure_a = input("Voulez-vous inclure l'AIGUILLE ? (o/n) : ").strip().lower() == 'o'
+    Log.info("Configuration de la scène jumelle :")
+    inclure_a = Log.ask("Voulez-vous inclure l'AIGUILLE ? (o/n) :").strip().lower() == 'o'
     inclure_g = False
+    
     if inclure_a:
-        inclure_g = input("Voulez-vous inclure la GOUTTE suspendue ? (o/n) : ").strip().lower() == 'o'
+        inclure_g = Log.ask("Voulez-vous inclure la GOUTTE suspendue ? (o/n) :").strip().lower() == 'o'
     else:
-        print("Aiguille absente -> goutte non incluse.")
+        Log.warning("Aiguille absente -> goutte non incluse.")
  
     scene_dict = scene_final_config(
         taille_image,
@@ -240,7 +239,7 @@ def afficher_modelisation_forward(taille_image, path_to_results, chemin_calib_js
         chemin_calib_json=chemin_calib_json
     )
  
-    print("Rendu en cours...")
+    Log.info("Rendu en cours...")
     img = mi.render(mi.load_dict(scene_dict), spp=SPP)
  
     os.makedirs(path_to_results, exist_ok=True)
@@ -253,5 +252,5 @@ def afficher_modelisation_forward(taille_image, path_to_results, chemin_calib_js
     plt.axis("off")
     plt.show()
  
-    print(f"Image enregistrée : {nom_sortie}")
+    Log.success(f"Image enregistrée : {nom_sortie}")
  

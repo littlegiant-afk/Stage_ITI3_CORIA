@@ -1,5 +1,5 @@
 """Triangulation 3D : localisation du disque lumineux et de la pointe d'aiguille par
-stéréovision, et orchestration de la génération du maillage de la goutte."""
+stéréovision."""
 
 import os
 import json
@@ -7,8 +7,7 @@ import cv2
 import numpy as np
 from matplotlib import pyplot as plt
 from core.outil import obtenir_image
-from core.goutte import calculer_profil_3D_goutte, generer_mesh_goutte_ply
-
+from core.logger import Log
 
 def _fit_cercle_algebrique(points):
     """
@@ -29,11 +28,13 @@ def _fit_cercle_algebrique(points):
     return cx, cy, r
 
 
-def trouver_centre_lumineux(image_rgb, afficher=False, rejeter_bord=True, circularite_min=0.6):
+def _detecter_disque(image_rgb, rejeter_bord=True, circularite_min=0.6):
     """
-    Détecte la source lumineuse (disque) et retourne les coordonnées (cx, cy) de son
-    centre, estimées par ajustement de cercle sur le contour plutôt que par centroïde,
-    pour rester robuste à une occlusion partielle du disque par l'aiguille ou la goutte.
+    Détecte le disque lumineux et retourne (cx, cy, r, contour_principal, circularite),
+    ou None si rien d'exploitable n'est détecté. Factorise la logique commune à
+    trouver_centre_lumineux (position 2D) et à l'affichage du disque pris en compte
+    (voir afficher_disques_triangules), pour n'avoir qu'une seule implémentation du
+    seuillage et de l'ajustement de cercle.
     """
     if image_rgb.dtype != np.uint8:
         image_rgb = (np.clip(image_rgb, 0, 1) * 255).astype(np.uint8)
@@ -68,6 +69,20 @@ def trouver_centre_lumineux(image_rgb, afficher=False, rejeter_bord=True, circul
     circularite = cv2.contourArea(contour_principal) / aire_cercle if aire_cercle > 0 else 0
     if circularite < circularite_min:
         print(f"Circularité faible ({circularite:.2f}).")
+
+    return cx, cy, r_f, contour_principal, circularite
+
+
+def trouver_centre_lumineux(image_rgb, afficher=False, rejeter_bord=True, circularite_min=0.6):
+    """
+    Détecte la source lumineuse (disque) et retourne les coordonnées (cx, cy) de son
+    centre, estimées par ajustement de cercle sur le contour plutôt que par centroïde,
+    pour rester robuste à une occlusion partielle du disque par l'aiguille ou la goutte.
+    """
+    resultat = _detecter_disque(image_rgb, rejeter_bord, circularite_min)
+    if resultat is None:
+        return None
+    cx, cy, r_f, contour_principal, circularite = resultat
 
     if afficher:
         img_visu = image_rgb.copy()
@@ -169,6 +184,37 @@ def calculer_diametre_triangulation(img_A, img_B, P_A, P_B):
 
     rayon_3D_mm = np.linalg.norm(bord_3D - centre_3D)
     return 2.0 * rayon_3D_mm, (rayon_A, rayon_B)
+
+
+def afficher_disques_triangules(img_A, img_B, disque_A, disque_B):
+    """
+    Affiche, pour chaque vue, la photo réelle avec le cercle détecté superposé — un aperçu
+    pour vérifier visuellement que le cercle pris en compte pour la triangulation colle bien
+    au disque sur la photo. Affichage à l'écran uniquement (plt.show), jamais enregistré sur
+    le disque.
+
+    disque_A, disque_B : tuples (cx, cy, r) tels que retournés par _detecter_disque.
+    """
+    def _avec_cercle(image_rgb, cx, cy, r):
+        img_visu = image_rgb.copy()
+        if img_visu.dtype != np.uint8:
+            img_visu = (np.clip(img_visu, 0, 1) * 255).astype(np.uint8)
+        epaisseur = max(2, int(round(min(image_rgb.shape[:2]) * 0.004)))
+        cv2.circle(img_visu, (int(round(cx)), int(round(cy))), int(round(r)), (255, 255, 255), epaisseur)
+        return img_visu
+
+    cx_A, cy_A, r_A = disque_A
+    cx_B, cy_B, r_B = disque_B
+
+    fig, axes = plt.subplots(1, 2, figsize=(10, 5))
+    axes[0].imshow(_avec_cercle(img_A, cx_A, cy_A, r_A))
+    axes[0].set_title("Cercle détecté — Vue A")
+    axes[0].axis("off")
+    axes[1].imshow(_avec_cercle(img_B, cx_B, cy_B, r_B))
+    axes[1].set_title("Cercle détecté — Vue B")
+    axes[1].axis("off")
+    plt.tight_layout()
+    plt.show()
 
 
 def trianguler_point(pt_A, pt_B, P_A, P_B):
@@ -295,12 +341,10 @@ def _afficher_resultat_3D(nom, point_3D, rayon_pixel=None, diametre_mm=None):
 def pipeline_triangulation(chemin_images, chemin_json):
     """
     Orchestre la triangulation : menu interactif permettant de localiser la source
-    lumineuse (disque), la pointe de l'aiguille, ou de générer le maillage de la goutte
-    à partir de la position déjà triangulée de l'aiguille. Chaque résultat est sauvegardé
-    sous sa propre clé dans le JSON de calibration ('lumiere_3D' / 'aiguille_3D').
+    lumineuse (disque) ou la pointe de l'aiguille.
     """
     if not os.path.exists(chemin_json):
-        print(f"JSON de calibration absent : {chemin_json}")
+        Log.error(f"JSON de calibration absent : {chemin_json}")
         return
 
     with open(chemin_json, "r", encoding="utf-8") as f:
@@ -309,61 +353,57 @@ def pipeline_triangulation(chemin_images, chemin_json):
     P_A = np.array(calib["A"]["matrice_projection_P"], dtype=np.float32)
     P_B = np.array(calib["B"]["matrice_projection_P"], dtype=np.float32)
 
-    choix = input(
+    choix = Log.ask(
         "Que voulez-vous trianguler ?\n"
-        " 1: SOURCE LUMINEUSE\n"
-        " 2: POINTE DE L'AIGUILLE\n"
-        " 3: MAILLAGE DE LA GOUTTE (.ply)\n"
-        "Choix (1/2/3) : "
+        "   1: SOURCE LUMINEUSE\n"
+        "   2: POINTE DE L'AIGUILLE\n"
+        "Choix (1/2) :"
     ).strip()
 
     trianguler_lumiere = (choix == '1')
     trianguler_aiguille = (choix == '2')
-    generer_goutte = (choix == '3')
 
-    if not trianguler_lumiere and not trianguler_aiguille and not generer_goutte:
-        print("Aucune cible sélectionnée, arrêt.")
+    if not trianguler_lumiere and not trianguler_aiguille:
+        Log.warning("Aucune cible sélectionnée, arrêt.")
         return
 
-    if not generer_goutte:
-        num_A = input("Numéro de l'image pour la vue A : ").strip()
-        num_B = input("Numéro de l'image pour la vue B : ").strip()
-        img_B = obtenir_image(os.path.join(chemin_images, f"DB0A{num_B}.CR2"))
-    else:
-        num_A = input("Numéro de l'image : ").strip()
+    num_A = Log.ask("Numéro de l'image pour la vue A :").strip()
+    num_B = Log.ask("Numéro de l'image pour la vue B :").strip()
 
     img_A = obtenir_image(os.path.join(chemin_images, f"DB0A{num_A}.CR2"))
+    img_B = obtenir_image(os.path.join(chemin_images, f"DB0A{num_B}.CR2"))
 
     diametre_estime = None
     diametre_aig_estime = None
-    diametre_goutte_estime = None
-    hauteur_goutte_estimee = None
     resultats = {}
 
-    print("\n----- DÉBUT DE LA TRIANGULATION -----\n")
-
     if trianguler_lumiere:
-        print("--> Recherche du centre lumineux (vue A)...")
+        Log.info("Recherche du centre lumineux (vue A)...")
         pt_A = trouver_centre_lumineux(img_A, afficher=False)
-        print("--> Recherche du centre lumineux (vue B)...")
+        Log.info("Recherche du centre lumineux (vue B)...")
         pt_B = trouver_centre_lumineux(img_B, afficher=False)
 
         if pt_A is None or pt_B is None:
-            print("Détection de la lumière échouée sur l'une des vues.")
+            Log.error("Détection de la lumière échouée sur l'une des vues.")
         else:
             point_3D = trianguler_point(pt_A, pt_B, P_A, P_B)
             resultats["lumiere_3D"] = point_3D
             diametre_estime, (rayon_A, rayon_B) = calculer_diametre_triangulation(img_A, img_B, P_A, P_B)
             _afficher_resultat_3D("source lumineuse", point_3D, (rayon_A, rayon_B), diametre_estime)
 
+            disque_A = _detecter_disque(img_A)
+            disque_B = _detecter_disque(img_B)
+            if disque_A is not None and disque_B is not None:
+                afficher_disques_triangules(img_A, img_B, disque_A[:3], disque_B[:3])
+
     if trianguler_aiguille:
-        print("--> Recherche de la pointe de l'aiguille (vue A)...")
+        Log.info("Recherche de la pointe de l'aiguille (vue A)...")
         pt_A = trouver_pointe_aiguille_fond_lumineux(img_A, afficher=False)
-        print("--> Recherche de la pointe de l'aiguille (vue B)...")
+        Log.info("Recherche de la pointe de l'aiguille (vue B)...")
         pt_B = trouver_pointe_aiguille_fond_lumineux(img_B, afficher=False)
 
         if pt_A is None or pt_B is None:
-            print("Détection de la pointe échouée sur l'une des vues, triangulation annulée.")
+            Log.error("Détection de la pointe échouée sur l'une des vues, triangulation annulée.")
         else:
             point_3D = trianguler_point(pt_A, pt_B, P_A, P_B)
             resultats["aiguille_3D"] = point_3D
@@ -372,64 +412,26 @@ def pipeline_triangulation(chemin_images, chemin_json):
             resultats["rayon_aiguille_px_B"] = float(rayon_B)
             _afficher_resultat_3D("pointe de l'aiguille", point_3D, (rayon_A, rayon_B), diametre_aig_estime)
 
-    if generer_goutte:
-        print("\n--- GÉNÉRATION DU MAILLAGE DE LA GOUTTE ---")
-
-        if "aiguille_3D" not in calib:
-            print("L'aiguille doit être triangulée (choix 2) avant la goutte, pour servir d'ancrage.")
-            return None
-
-        aiguille_3D = np.array(calib["aiguille_3D"])
-        res_goutte = calculer_profil_3D_goutte(img_A, P_A, aiguille_3D)
-
-        if res_goutte is not None:
-            hauteurs, rayons, diam_g, haut_g, vol_g, params = res_goutte
-            generer_mesh_goutte_ply(hauteurs, rayons, chemin_sortie="./goutte.ply", nb_segments=64)
-
-            diametre_goutte_estime = diam_g
-            hauteur_goutte_estimee = haut_g
-
-            with open(chemin_json, "r", encoding="utf-8") as f:
-                calib = json.load(f)
-                calib["diametre_goutte_mm"] = float(diam_g)
-                calib["hauteur_goutte_mm"] = float(haut_g)
-                calib["tension_surface_estimee_N_m"] = float(params["tension_surface_estimee_N_m"])
-            with open(chemin_json, "w", encoding="utf-8") as f:
-                json.dump(calib, f, indent=4, ensure_ascii=False)
-
-            print("\nGoutte générée :")
-            print(f"   Diamètre max  : {diam_g:.2f} mm")
-            print(f"   Hauteur       : {haut_g:.2f} mm")
-            print(f"   Volume estimé : {vol_g:.4f} mm³")
-            print(f"   Tension de surface déduite : {params['tension_surface_estimee_N_m'] * 1000:.1f} mN/m "
-                  f"(eau ≈ 72 mN/m)")
-        else:
-            print("Échec de la génération du maillage.")
-
-    if not resultats and not generer_goutte:
-        print("\nAucune triangulation n'a abouti, rien à sauvegarder.")
+    if not resultats:
+        Log.warning("Aucune triangulation n'a abouti, rien à sauvegarder.")
         return None
 
-    if resultats:
-        try:
-            for cle, point_3D in resultats.items():
-                calib[cle] = [float(point_3D[0]), float(point_3D[1]), float(point_3D[2])] \
-                    if isinstance(point_3D, np.ndarray) else point_3D
+    try:
+        for cle, point_3D in resultats.items():
+            calib[cle] = [float(point_3D[0]), float(point_3D[1]), float(point_3D[2])] \
+                if isinstance(point_3D, np.ndarray) else point_3D
 
-            if diametre_estime is not None:
-                calib["diametre_disque_mm"] = float(diametre_estime)
-            if diametre_aig_estime is not None:
-                calib["diametre_aiguille_mm"] = float(diametre_aig_estime)
-            if diametre_goutte_estime is not None:
-                calib["diametre_goutte_mm"] = float(diametre_goutte_estime)
-                calib["hauteur_goutte_mm"] = float(hauteur_goutte_estimee)
+        if diametre_estime is not None:
+            calib["diametre_disque_mm"] = float(diametre_estime)
+        if diametre_aig_estime is not None:
+            calib["diametre_aiguille_mm"] = float(diametre_aig_estime)
 
-            with open(chemin_json, "w", encoding="utf-8") as f:
-                json.dump(calib, f, indent=4, ensure_ascii=False)
+        with open(chemin_json, "w", encoding="utf-8") as f:
+            json.dump(calib, f, indent=4, ensure_ascii=False)
 
-            cles_sauvees = ", ".join(f"'{c}'" for c in resultats)
-            print(f"\nRésultat(s) enregistré(s) automatiquement dans {chemin_json} sous {cles_sauvees}.")
-        except Exception as e:
-            print(f"Erreur lors de l'écriture du JSON : {e}")
+        cles_sauvees = ", ".join(f"'{c}'" for c in resultats)
+        Log.success(f"Résultat(s) enregistré(s) automatiquement dans {chemin_json} sous {cles_sauvees}.")
+    except Exception as e:
+        Log.error(f"Erreur lors de l'écriture du JSON : {e}")
 
     return resultats
