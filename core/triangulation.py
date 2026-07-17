@@ -217,6 +217,72 @@ def afficher_disques_triangules(img_A, img_B, disque_A, disque_B):
     plt.show()
 
 
+def afficher_aiguilles_triangulees(img_A, img_B, pt_A, pt_B, diametre_mm=None):
+    """
+    Affiche, pour chaque vue, la photo réelle avec superposés le point de pointe RETENU
+    pour la triangulation (croix + cercle) et la largeur d'aiguille mesurée, matérialisée
+    par de petits traits : deux ticks verticaux aux bords gauche/droit de l'aiguille,
+    reliés par un segment horizontal à la hauteur de mesure (celle utilisée par
+    extraire_largeur_aiguille, offset_y au-dessus de la pointe).
+
+    Pendant de afficher_disques_triangules pour l'aiguille : aperçu visuel uniquement
+    (plt.show), jamais enregistré sur le disque.
+
+    pt_A, pt_B : pointes 2D (x, y) telles que retournées par
+    trouver_pointe_aiguille_fond_lumineux. diametre_mm : diamètre physique triangulé,
+    affiché dans le titre s'il est fourni.
+    """
+    def _annoter(image_rgb, pointe):
+        img_visu = image_rgb.copy()
+        if img_visu.dtype != np.uint8:
+            img_visu = (np.clip(img_visu, 0, 1) * 255).astype(np.uint8)
+
+        ep = max(2, int(round(min(image_rgb.shape[:2]) * 0.003)))
+        tick = max(8, int(round(min(image_rgb.shape[:2]) * 0.012)))  # demi-hauteur des ticks
+
+        # --- Pointe retenue : croix + cercle ---
+        px, py = int(round(pointe[0])), int(round(pointe[1]))
+        cv2.drawMarker(img_visu, (px, py), (255, 0, 0), cv2.MARKER_CROSS,
+                       markerSize=4 * tick, thickness=ep)
+        cv2.circle(img_visu, (px, py), 2 * tick, (255, 0, 0), ep)
+
+        # --- Largeur mesurée : re-mesure locale pour retrouver la ligne exacte utilisée
+        # par la triangulation du diamètre (même fonction, mêmes paramètres). ---
+        centre, rayon_px = extraire_largeur_aiguille(image_rgb)
+        rayon_px_txt = None
+        if centre is not None:
+            cx_m, y_ref = int(round(centre[0])), int(round(centre[1]))
+            xg, xd = int(round(centre[0] - rayon_px)), int(round(centre[0] + rayon_px))
+            # petits traits verticaux aux deux bords
+            cv2.line(img_visu, (xg, y_ref - tick), (xg, y_ref + tick), (0, 255, 0), ep)
+            cv2.line(img_visu, (xd, y_ref - tick), (xd, y_ref + tick), (0, 255, 0), ep)
+            # segment horizontal reliant les deux bords (la cote)
+            cv2.line(img_visu, (xg, y_ref), (xd, y_ref), (0, 255, 0), ep)
+            rayon_px_txt = 2.0 * rayon_px
+            cv2.putText(img_visu, f"{rayon_px_txt:.0f} px", (xd + tick, y_ref + tick),
+                        cv2.FONT_HERSHEY_SIMPLEX, tick / 12.0, (0, 255, 0), ep)
+
+        return img_visu, rayon_px_txt
+
+    visu_A, largeur_px_A = _annoter(img_A, pt_A)
+    visu_B, largeur_px_B = _annoter(img_B, pt_B)
+
+    suffixe = f"  |  diametre triangule : {diametre_mm:.3f} mm" if diametre_mm else ""
+
+    fig, axes = plt.subplots(1, 2, figsize=(12, 6))
+    axes[0].imshow(visu_A)
+    axes[0].set_title(f"Aiguille — Vue A"
+                      + (f" (largeur {largeur_px_A:.0f} px)" if largeur_px_A else ""))
+    axes[0].axis("off")
+    axes[1].imshow(visu_B)
+    axes[1].set_title(f"Aiguille — Vue B"
+                      + (f" (largeur {largeur_px_B:.0f} px)" if largeur_px_B else ""))
+    axes[1].axis("off")
+    fig.suptitle(f"Pointe retenue (croix rouge) et largeur mesurée (traits verts){suffixe}")
+    plt.tight_layout()
+    plt.show()
+
+
 def trianguler_point(pt_A, pt_B, P_A, P_B):
     """
     Triangule un point 3D à partir de ses projections 2D sur deux caméras. Accepte
@@ -411,6 +477,8 @@ def pipeline_triangulation(chemin_images, chemin_json):
             resultats["rayon_aiguille_px_A"] = float(rayon_A)
             resultats["rayon_aiguille_px_B"] = float(rayon_B)
             _afficher_resultat_3D("pointe de l'aiguille", point_3D, (rayon_A, rayon_B), diametre_aig_estime)
+            afficher_aiguilles_triangulees(img_A, img_B, pt_A, pt_B,
+                                           diametre_mm=diametre_aig_estime)
 
     if not resultats:
         Log.warning("Aucune triangulation n'a abouti, rien à sauvegarder.")

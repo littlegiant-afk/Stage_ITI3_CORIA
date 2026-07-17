@@ -238,17 +238,25 @@ def sauvegarder_visualisation_aiguille(image, contour_brut, s_regulier, x_reg, y
     l'abscisse curviligne) pour une photo de calibration donnée."""
     fig, axes = plt.subplots(1, 3, figsize=(16, 5))
     numero = chemin_source[-12:]
+    
     cv2.circle(image, center=(int(dico_pointes[numero][0]), int(dico_pointes[numero][1])),
                radius=30, color=(0, 0, 255), thickness=2)
+               
     axes[0].imshow(image, cmap='gray')
     axes[0].plot(contour_brut[:, 1], contour_brut[:, 0], 'r-', linewidth=1.5)
     axes[0].axis('off')
 
-    axes[1].plot(s_regulier, x_reg, color='blue')
-    axes[1].plot(s_regulier, y_reg, color='green')
+    axes[1].plot(s_regulier, x_reg, color='blue', label='x')
+    axes[1].plot(s_regulier, y_reg, color='green', label='y')
+    axes[1].set_xlabel("Points obtenus de l'aiguille")
+    axes[1].set_ylabel("Positions x et y")
+    axes[1].legend()
 
-    axes[2].plot(s_regulier, dx_ds, color='blue', alpha=0.8)
-    axes[2].plot(s_regulier, dy_ds, color='green', alpha=0.8)
+    axes[2].plot(s_regulier, dx_ds, color='blue', alpha=0.8, label='dx/ds')
+    axes[2].plot(s_regulier, dy_ds, color='green', alpha=0.8, label='dy/ds')
+    axes[2].set_xlabel("Points obtenus de l'aiguille")
+    axes[2].set_ylabel("Variations des dx et dy")
+    axes[2].legend()
 
     plt.tight_layout()
     os.makedirs(dossier_sortie, exist_ok=True)

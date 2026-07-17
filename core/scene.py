@@ -1,5 +1,9 @@
 """Construction de la scène Mitsuba (jumeau numérique) : caméra calibrée, disque lumineux,
-aiguille et goutte, à partir des résultats de calibration/triangulation."""
+aiguille et goutte, à partir des résultats de calibration/triangulation.
+
+Nouveauté : l'émetteur du disque accepte une carte de radiance (texture bitmap, issue du
+rétro-tracé core.champ_lumineux ou du rendu inverse core.optmisation) à la place de la
+radiance uniforme — c'est le point d'entrée des « modèles de sources adéquats » du sujet."""
 
 import os
 import math
@@ -50,16 +54,38 @@ def sensor_config(taille_image, fov_y, transform_camera, spp=SPP):
     }
 
 
-def disque_config(rayon_disque, pos_x, pos_y, pos_z, cam_pos, intensite_lumiere=INTENSITE_LUMIERE):
-    """Disque lumineux (émetteur de surface), orienté automatiquement face à la caméra."""
+def disque_config(rayon_disque, pos_x, pos_y, pos_z, cam_pos,
+                  intensite_lumiere=INTENSITE_LUMIERE, chemin_texture=None):
+    """
+    Disque lumineux (émetteur de surface), orienté automatiquement face à la caméra.
+
+    chemin_texture : chemin optionnel vers une carte de radiance (EXR/PNG). Si fourni,
+    la radiance uniforme est remplacée par cette texture (modèle de source mesuré ou
+    optimisé) ; sinon, comportement historique (source uniforme lambertienne, hypothèse
+    H0 du sujet).
+    """
     matrice_position = T.look_at(origin=[pos_x, pos_y, pos_z], target=cam_pos, up=[0, 1, 0])
     matrice_echelle = T.scale([rayon_disque, rayon_disque, 1.0])
+
+    if chemin_texture and os.path.exists(chemin_texture):
+        radiance = {
+            "type": "bitmap",
+            "filename": chemin_texture,
+            "raw": True,               # valeurs linéaires : pas de conversion sRGB
+            "wrap_mode": "clamp"
+        }
+    else:
+        if chemin_texture:
+            Log.warning(f"Texture de radiance introuvable ({chemin_texture}) : "
+                        f"retour à la radiance uniforme.")
+        radiance = {"type": "rgb", "value": [intensite_lumiere] * 3}
+
     return {
         "type": "disk",
         "to_world": matrice_position @ matrice_echelle,
         "emitter": {
             "type": "area",
-            "radiance": {"type": "rgb", "value": [intensite_lumiere] * 3}
+            "radiance": radiance
         }
     }
 
@@ -95,16 +121,20 @@ def goutte_config(chemin_ply, pos_x, pos_y, pos_z, scale, ior_eau=IOR_EAU, ior_a
 
 
 def scene_final_config(taille_image, chemin_calib_json, chemin_opti_json="./resultats/optimisation/opti.json",
-                        inclure_aiguille=False, inclure_goutte=False, integrateur=True,
-                        chemin_ply="./resultats/ply/goutte.ply", correction_aiguille_xyz=None):
+                        inclure_aiguille=False, inclure_goutte=False,
+                        chemin_ply="./resultats/ply/goutte.ply", correction_aiguille_xyz=None,
+                        chemin_texture_disque=None):
     """
     Construit le dictionnaire de scène Mitsuba complet : caméra calibrée, disque lumineux,
     et optionnellement aiguille et goutte.
 
     correction_aiguille_xyz : décalage (dx, dy, dz) en mm à appliquer à la position de
     l'aiguille en plus de la correction issue de chemin_opti_json (voir
-    core.goutte.corriger_position_aiguille_3D — compense la dérive entre la position
-    triangulée à la calibration et la position réelle observée sur une photo donnée).
+    core.goutte.corriger_position_aiguille_3D).
+
+    chemin_texture_disque : carte de radiance à appliquer à l'émetteur (voir
+    disque_config). Si None et qu'une texture optimisée est référencée dans
+    chemin_opti_json (clé "radiance_disque"), celle-ci est utilisée automatiquement.
     """
     scene_dict = scene_config()
     fov_y = 45.0
@@ -153,6 +183,10 @@ def scene_final_config(taille_image, chemin_calib_json, chemin_opti_json="./resu
             if "goutte" in opti_data:
                 corr_goutte = opti_data["goutte"]["correction_XYZ"]
                 scale_goutte = opti_data["goutte"]["scale"]
+            # Texture de radiance optimisée : appliquée si aucune n'est explicitement
+            # fournie par l'appelant.
+            if chemin_texture_disque is None and "radiance_disque" in opti_data:
+                chemin_texture_disque = opti_data["radiance_disque"].get("texture")
         except Exception:
             pass
 
@@ -174,7 +208,8 @@ def scene_final_config(taille_image, chemin_calib_json, chemin_opti_json="./resu
         pos_x=pos_x_d + corr_disque[0],
         pos_y=pos_y_d + corr_disque[1],
         pos_z=pos_z_d + corr_disque[2],
-        cam_pos=pos_camera
+        cam_pos=pos_camera,
+        chemin_texture=chemin_texture_disque
     )
 
     if inclure_aiguille:
@@ -219,38 +254,38 @@ def scene_final_config(taille_image, chemin_calib_json, chemin_opti_json="./resu
 
     return scene_dict
 
-def afficher_modelisation_forward(taille_image, path_to_results, chemin_calib_json):
+def afficher_modelisation_forward(taille_image, path_to_results, chemin_calib_json, chemin_ply):
     """
     Menu interactif : construit la scène, effectue le rendu forward et l'affiche.
     """
     Log.info("Configuration de la scène jumelle :")
     inclure_a = Log.ask("Voulez-vous inclure l'AIGUILLE ? (o/n) :").strip().lower() == 'o'
     inclure_g = False
-    
+
     if inclure_a:
         inclure_g = Log.ask("Voulez-vous inclure la GOUTTE suspendue ? (o/n) :").strip().lower() == 'o'
     else:
         Log.warning("Aiguille absente -> goutte non incluse.")
- 
+
     scene_dict = scene_final_config(
         taille_image,
         inclure_aiguille=inclure_a,
         inclure_goutte=inclure_g,
-        chemin_calib_json=chemin_calib_json
+        chemin_calib_json=chemin_calib_json,
+        chemin_ply=chemin_ply
     )
- 
+
     Log.info("Rendu en cours...")
     img = mi.render(mi.load_dict(scene_dict), spp=SPP)
- 
+
     os.makedirs(path_to_results, exist_ok=True)
     nom_sortie = os.path.join(path_to_results, "goutte_rendu_forward.png")
     mi.util.write_bitmap(nom_sortie, img, write_async=False)
- 
+
     plt.figure(figsize=(8, 6))
     plt.imshow(img ** (1.0 / 2.2))
     plt.title("Jumeau numérique - rendu forward")
     plt.axis("off")
     plt.show()
- 
+
     Log.success(f"Image enregistrée : {nom_sortie}")
- 

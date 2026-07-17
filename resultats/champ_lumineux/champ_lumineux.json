@@ -1,0 +1,24 @@
+{
+    "n_rayons": 7342,
+    "n_images": 1,
+    "angulaire": {
+        "L0_lambertien": 0.9966443875755819,
+        "R2_lambertien": 0.0,
+        "exposant_lobe_m": 71.15191143592342,
+        "R2_lobe": 0.9847490052312299,
+        "variation_relative_L_sur_theta": 1.2206906223583152,
+        "plage_theta_deg": [
+            0.5017030843927696,
+            12.741221281000911
+        ],
+        "verdict_lambertien": false
+    },
+    "spatial": {
+        "L0": 1.5716659368160493,
+        "a2_par_mm2": -0.0010847821933541682,
+        "a4_par_mm4": 3.888548578640928e-07,
+        "R2_radial": 0.9864003971701669,
+        "variation_relative_L_sur_r": 1.273121300705082,
+        "verdict_uniforme": false
+    }
+}

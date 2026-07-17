@@ -1,4 +1,5 @@
-"""Fonctions utilitaires : lecture RAW, redimensionnement, séparation goutte/aiguille."""
+"""Fonctions utilitaires : lecture RAW (gamma-encodée et linéaire), redimensionnement,
+séparation goutte/aiguille."""
 
 import rawpy
 import cv2
@@ -19,9 +20,26 @@ def redressement_image(image, matrice, distorsion):
 
 def obtenir_image(fname):
     """Charge un fichier RAW Canon (.CR2) et le convertit en image RGB (demi-résolution,
-    balance des blancs caméra)."""
+    balance des blancs caméra). Sortie GAMMA-ENCODÉE (défaut rawpy) : adaptée à
+    l'affichage et à la détection de contours, PAS aux comparaisons radiométriques."""
     with rawpy.imread(fname) as raw:
         return raw.postprocess(use_camera_wb=True, half_size=True)
+
+
+def obtenir_image_lineaire(fname):
+    """
+    Charge un fichier RAW Canon (.CR2) en RADIANCE LINÉAIRE (gamma 1.0, pas
+    d'auto-exposition, 16 bits), normalisée en float64 dans [0, 1].
+
+    À utiliser pour toute mesure radiométrique : radiance des caustiques
+    (core.caustique), comparaison au rendu Mitsuba linéaire (core.optmisation,
+    passe radiance). Les valeurs de pixels y sont proportionnelles au flux capté,
+    ce qui n'est PAS le cas de obtenir_image (courbe gamma appliquée).
+    """
+    with rawpy.imread(fname) as raw:
+        img16 = raw.postprocess(use_camera_wb=True, half_size=True,
+                                gamma=(1, 1), no_auto_bright=True, output_bps=16)
+    return img16.astype(np.float64) / 65535.0
 
 
 def obtenir_taille(image, largeur_voulue=512):

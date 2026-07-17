@@ -621,3 +621,5 @@ def pipeline_goutte(source, destination, chemin_json):
                 f"(eau ≈ 72 mN/m)")
     else:
         print("Échec de la génération du maillage.")
+
+# faire une ellipse au lieu de disque pour la goutte

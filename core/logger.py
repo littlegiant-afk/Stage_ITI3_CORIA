@@ -14,7 +14,7 @@ class Log:
     @classmethod
     def step(cls, msg):
         """Pour annoncer une grande étape (ex: début de calibration)."""
-        print(f"\n{cls.MAGENTA}{cls.BOLD}=== {msg.upper()} ==={cls.RESET}\n")
+        print(f"\n{cls.MAGENTA}{cls.BOLD}===== {msg.upper()} ====={cls.RESET}\n")
 
     @classmethod
     def info(cls, msg):
